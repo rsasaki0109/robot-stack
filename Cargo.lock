@@ -300,7 +300,7 @@ dependencies = [
 [[package]]
 name = "robot_locomotion"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-locomotion?rev=74a280d16b85dcd31ad5bdd8a110ecdf0188ef30#74a280d16b85dcd31ad5bdd8a110ecdf0188ef30"
+source = "git+https://github.com/rsasaki0109/robot-locomotion?rev=b494d21167ae9733732130879316eb0287447f01#b494d21167ae9733732130879316eb0287447f01"
 dependencies = [
  "glam 0.29.3",
  "serde",

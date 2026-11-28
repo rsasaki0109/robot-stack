@@ -76,7 +76,7 @@ pub const COMPONENTS: &[(&str, &str)] = &[
     ),
     (
         "robot-locomotion",
-        "74a280d16b85dcd31ad5bdd8a110ecdf0188ef30",
+        "b494d21167ae9733732130879316eb0287447f01",
     ),
     ("robot-planning", "main (see Cargo.lock)"),
     ("robot-control", "f6d581406c46fa42b2a375758196c402f83ca42e"),
