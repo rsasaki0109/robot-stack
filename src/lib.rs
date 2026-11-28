@@ -10,6 +10,8 @@
 //! | `planning` | `robo_planning` | motion planning by robot type and task |
 //! | `control` | `robo_control` | robot models, controllers and a simulator |
 //! | `localization` | `robo_localization` | GNSS / LiDAR / odometry localization methods |
+//! | `perception` | `factor_tracker_core`, `factor_tracker_engine` | multi-object tracking (LiDAR 3D, camera 2D, camera-assisted LiDAR) |
+//! | `bridge` | — | glue between components, e.g. `factor-tracker` tracks into `robot_foresight` forecasts |
 //!
 //! Each module except [`foresight`] is behind a feature of the same name;
 //! `default` enables navigation, manipulation and locomotion, `full`
@@ -46,6 +48,18 @@ pub use robo_control as control;
 #[cfg(feature = "localization")]
 pub use robo_localization as localization;
 
+/// Multi-object tracking from `robot-perception` (`factor_tracker_core`); the
+/// camera-assisted LiDAR SDK is [`perception::engine`].
+#[cfg(feature = "perception")]
+pub mod perception {
+    pub use factor_tracker_core::*;
+    /// Camera-assisted LiDAR tracking SDK (`factor_tracker_engine`).
+    pub use factor_tracker_engine as engine;
+}
+
+#[cfg(feature = "perception")]
+pub mod bridge;
+
 /// Commit of every component this release of `robot_stack` was tested with.
 pub const COMPONENTS: &[(&str, &str)] = &[
     (
@@ -69,5 +83,9 @@ pub const COMPONENTS: &[(&str, &str)] = &[
     (
         "robot-localization",
         "ec0e64ae18630dd2da2d01a6c635f11134e7ac41",
+    ),
+    (
+        "robot-perception",
+        "571218dbdc435b00ce1071072152225809219ad7",
     ),
 ];

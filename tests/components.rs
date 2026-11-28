@@ -7,7 +7,7 @@ use std::any::type_name;
 fn foresight_is_always_there() {
     let set = robot_stack::foresight::ForecastSet::empty(0.0);
     assert!(set.agents.is_empty());
-    assert_eq!(robot_stack::COMPONENTS.len(), 7);
+    assert_eq!(robot_stack::COMPONENTS.len(), 8);
 }
 
 #[cfg(feature = "navigation")]
@@ -70,4 +70,14 @@ fn control_is_there() {
 #[test]
 fn localization_is_there() {
     assert!(type_name::<robot_stack::localization::geometry::Pose2>().contains("robo_localization"));
+}
+
+#[cfg(feature = "perception")]
+#[test]
+fn perception_is_there() {
+    assert!(
+        type_name::<robot_stack::perception::Cartesian3DTracker>().contains("factor_tracker_core")
+    );
+    assert!(type_name::<robot_stack::perception::engine::EngineError>()
+        .contains("factor_tracker_engine"));
 }

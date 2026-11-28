@@ -25,6 +25,8 @@ use robot_stack::{foresight, navigation, manipulation};
 | `planning` | `planning` | `robo_planning` | [robot-planning](https://github.com/rsasaki0109/robot-planning) | motion planning by robot type and task |
 | `control` | `control` | `robo_control` | [robot-control](https://github.com/rsasaki0109/robot-control) | robot models, controllers and a simulator |
 | `localization` | `localization` | `robo_localization` | [robot-localization](https://github.com/rsasaki0109/robot-localization) | GNSS / LiDAR / odometry localization methods |
+| `perception` | `perception` | `factor_tracker_core` (+ `perception::engine` = `factor_tracker_engine`) | [robot-perception](https://github.com/rsasaki0109/robot-perception) | multi-object tracking: 3D LiDAR, 2D camera, camera-assisted LiDAR |
+| `bridge` | `perception` | — | this repository | glue between components that do not depend on each other |
 
 `full` enables every feature. The crates are re-exported unchanged:
 `robot_stack::navigation::SpaceTimeAstar` is `robot_navigation::SpaceTimeAstar`.
@@ -40,6 +42,7 @@ graph LR
   stack --> planning[robot-planning]
   stack --> control[robot-control]
   stack --> localization[robot-localization]
+  stack --> perception[robot-perception]
   navigation --> foresight
   manipulation --> foresight
   control --> planning
@@ -49,6 +52,24 @@ graph LR
 [RobotNativeEngine](https://github.com/rsasaki0109/RobotNativeEngine) is the
 simulator these crates came from or are demonstrated in; robot-stack does not
 depend on it.
+
+## From a real tracker to a space-time plan
+
+`bridge::forecast_from_tracks` turns `factor-tracker` 3D track snapshots into a
+`robot_foresight::ForecastSet`: each confirmed (or lost, still predicted)
+track is rolled out at its estimated velocity, and its position covariance
+becomes the forecast's initial uncertainty, growing with lookahead.
+
+```rust
+use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
+
+let snapshots = tracker.process_batch(&batch)?;          // robot_stack::perception
+let forecast = forecast_from_tracks(&snapshots, now_s, 10.0, &TrackForecastConfig::default());
+// -> robot_stack::navigation::NavProblem { forecast: Arc::new(forecast), .. }
+```
+
+`tests/perception_bridge.rs` tracks a walking person with
+`Cartesian3DTracker`, forecasts it and plans across its path.
 
 ## Example: a warehouse pick through four crates
 
@@ -82,7 +103,7 @@ copy, and `Cargo.lock` records the exact commit. `robot_foresight` must be the
 same revision that `robot-navigation` and `robot-manipulation` pin, or their
 types would not be shared; `tests/components.rs` fails to compile if they
 diverge. CI builds and tests the default features and `full`, and runs the
-example.
+example. `full` needs Rust 1.89 (robot-perception's MSRV).
 
 To move a component forward: update its `rev` in `Cargo.toml` and
 `src/lib.rs`, run `cargo update -p <crate>`, then `cargo test --features full`.

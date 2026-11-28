@@ -1,9 +1,9 @@
 [package]
 name = "robot_stack"
-description = "One entry point to the robot-* crates: forecast-aware navigation, manipulation and locomotion, planning, control and localization, pinned to versions that work together"
+description = "One entry point to the robot-* crates: perception, forecast-aware navigation, manipulation and locomotion, planning, control and localization, pinned to versions that work together"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rsasaki0109/robot-stack"
 readme = "README.md"
@@ -21,7 +21,13 @@ robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", re
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }
 robo-control = { git = "https://github.com/rsasaki0109/robot-control", rev = "f6d581406c46fa42b2a375758196c402f83ca42e", optional = true }
 robo-localization = { git = "https://github.com/rsasaki0109/robot-localization", rev = "ec0e64ae18630dd2da2d01a6c635f11134e7ac41", optional = true }
+factor-tracker-core = { git = "https://github.com/rsasaki0109/robot-perception", rev = "571218dbdc435b00ce1071072152225809219ad7", optional = true }
+factor-tracker-engine = { git = "https://github.com/rsasaki0109/robot-perception", rev = "571218dbdc435b00ce1071072152225809219ad7", optional = true }
 glam = { version = "0.29", features = ["serde"] }
+
+[dev-dependencies]
+# Same nalgebra as factor-tracker, to build observations in tests.
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 
 [features]
 default = ["navigation", "manipulation", "locomotion"]
@@ -31,7 +37,8 @@ locomotion = ["dep:robot_locomotion"]
 planning = ["dep:robo-planning"]
 control = ["dep:robo-control"]
 localization = ["dep:robo-localization"]
-full = ["navigation", "manipulation", "locomotion", "planning", "control", "localization"]
+perception = ["dep:factor-tracker-core", "dep:factor-tracker-engine"]
+full = ["navigation", "manipulation", "locomotion", "planning", "control", "localization", "perception"]
 
 [[example]]
 name = "warehouse_pick"
