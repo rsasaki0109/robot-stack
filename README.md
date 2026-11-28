@@ -1,0 +1,93 @@
+# robot-stack
+
+One entry point to the `robot-*` crates, pinned to versions that are built and
+tested together.
+
+```toml
+[dependencies]
+robot_stack = { git = "https://github.com/rsasaki0109/robot-stack" }
+# or everything:
+# robot_stack = { git = "https://github.com/rsasaki0109/robot-stack", features = ["full"] }
+```
+
+```rust
+use robot_stack::{foresight, navigation, manipulation};
+```
+
+## Components
+
+| module | feature | crate | repository | what it does |
+|---|---|---|---|---|
+| `foresight` | always | `robot_foresight` | [robot-foresight](https://github.com/rsasaki0109/robot-foresight) | forecasts of future world states; a pipeline where learned and classical algorithms are interchangeable; tracking |
+| `navigation` | default | `robot_navigation` | [robot-navigation](https://github.com/rsasaki0109/robot-navigation) | 3D space-time navigation over a forecast; a full classical 2D stack in `planar` |
+| `manipulation` | default | `robot_manipulation` | [robot-manipulation](https://github.com/rsasaki0109/robot-manipulation) | forecast-aware arm motion (path-velocity decomposition) and grasp planning |
+| `locomotion` | default | `robot_locomotion` | [robot-locomotion](https://github.com/rsasaki0109/robot-locomotion) | legged walking templates: LIPM/DCM, capture point, ZMP preview, footsteps |
+| `planning` | `planning` | `robo_planning` | [robot-planning](https://github.com/rsasaki0109/robot-planning) | motion planning by robot type and task |
+| `control` | `control` | `robo_control` | [robot-control](https://github.com/rsasaki0109/robot-control) | robot models, controllers and a simulator |
+| `localization` | `localization` | `robo_localization` | [robot-localization](https://github.com/rsasaki0109/robot-localization) | GNSS / LiDAR / odometry localization methods |
+
+`full` enables every feature. The crates are re-exported unchanged:
+`robot_stack::navigation::SpaceTimeAstar` is `robot_navigation::SpaceTimeAstar`.
+`robot_stack::COMPONENTS` lists the commit of each component this release was
+tested with.
+
+```mermaid
+graph LR
+  stack[robot-stack] --> foresight[robot-foresight]
+  stack --> navigation[robot-navigation]
+  stack --> manipulation[robot-manipulation]
+  stack --> locomotion[robot-locomotion]
+  stack --> planning[robot-planning]
+  stack --> control[robot-control]
+  stack --> localization[robot-localization]
+  navigation --> foresight
+  manipulation --> foresight
+  control --> planning
+  localization -. render .-> planning
+```
+
+[RobotNativeEngine](https://github.com/rsasaki0109/RobotNativeEngine) is the
+simulator these crates came from or are demonstrated in; robot-stack does not
+depend on it.
+
+## Example: a warehouse pick through four crates
+
+```bash
+cargo run --example warehouse_pick
+```
+
+A mobile manipulator crosses a warehouse aisle past a walking worker, then
+picks a box while a coworker's hand is still over the pick table:
+
+1. one second of worker detections go through `foresight::ObstacleTracker`
+   and a constant-velocity forecaster;
+2. `navigation::default_pipeline` plans the base in space and time against
+   that forecast (the full-speed straight line is rejected; space-time A*
+   wins);
+3. `manipulation::default_grasp_pipeline` picks an antipodal grasp certified
+   by IK from the parked base;
+4. the reach to the pre-grasp starts when the base arrives and is retimed
+   around the hand, which is forecast to be pulled back 1.5 s later.
+
+```text
+base: arrives at 7.42 s over 11.12 m; executed against the real worker, closest approach 0.52 m
+reach: starts 7.42 s, coworker's hand leaves 8.92 s, arm at the pre-grasp 9.62 s (waited 1.60 s)
+```
+
+## Versioning
+
+Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`
+follows `main` with the same specifier `robo-control` uses, so both share one
+copy, and `Cargo.lock` records the exact commit. `robot_foresight` must be the
+same revision that `robot-navigation` and `robot-manipulation` pin, or their
+types would not be shared; `tests/components.rs` fails to compile if they
+diverge. CI builds and tests the default features and `full`, and runs the
+example.
+
+To move a component forward: update its `rev` in `Cargo.toml` and
+`src/lib.rs`, run `cargo update -p <crate>`, then `cargo test --features full`.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
