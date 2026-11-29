@@ -116,6 +116,7 @@ pub fn forecast_from_tracks(
             AgentForecast {
                 agent_id: s.track_id.value(),
                 radius_m: config.radius_m,
+                half_height_m: 0.0,
                 sigma0_m: position_sigma_m(s),
                 sigma_growth_mps: config.sigma_growth_mps,
                 modes: vec![TrajectoryMode {

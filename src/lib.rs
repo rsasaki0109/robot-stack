@@ -64,15 +64,15 @@ pub mod bridge;
 pub const COMPONENTS: &[(&str, &str)] = &[
     (
         "robot-foresight",
-        "71e20a104ff1923fcf3c763a0d94b24f31d28f3b",
+        "7f7dce8d6b80e638930010bbb2d5c42ec28ba5b3",
     ),
     (
         "robot-navigation",
-        "ca0b6ffc3fbd998945429c8dfa8b42dc7ce7fbcd",
+        "5badb6d52c854cac2266ac5b832df28b69193235",
     ),
     (
         "robot-manipulation",
-        "f41af526f0ca638559e810ece4e405f46e9b966d",
+        "f075ea4c7b2f913f22197cb4ab70ed413b5714a6",
     ),
     (
         "robot-locomotion",
