@@ -234,6 +234,9 @@ fn main() {
     let per_scene: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(12);
     let methods = ["snapshot", "cv", "learned", "blend"];
     let mut totals: BTreeMap<&str, Tally> = BTreeMap::new();
+    let mut totals_wo_univ: BTreeMap<&str, Tally> = BTreeMap::new();
+    // Paired outcomes: (scene, crossing) -> method -> collided.
+    let mut paired: BTreeMap<(&str, usize), BTreeMap<&str, bool>> = BTreeMap::new();
     for scene_name in SCENES {
         let scene = Scene::load(
             &std::fs::read_to_string(format!("{data}/{scene_name}.txt")).expect("scene file"),
@@ -310,7 +313,15 @@ fn main() {
         let mut per: BTreeMap<&str, Tally> = BTreeMap::new();
         for (i, (hit, reached, time, clear)) in results {
             let m = jobs[i].1;
-            for tally in [per.entry(m).or_default(), totals.entry(m).or_default()] {
+            paired
+                .entry((scene_name, i / methods.len()))
+                .or_default()
+                .insert(m, hit);
+            let mut tallies = vec![per.entry(m).or_default(), totals.entry(m).or_default()];
+            if scene_name != "univ" {
+                tallies.push(totals_wo_univ.entry(m).or_default());
+            }
+            for tally in tallies {
                 tally.episodes += 1;
                 tally.collided += usize::from(hit);
                 tally.reached += usize::from(reached);
@@ -321,21 +332,85 @@ fn main() {
         print_table(scene_name, &per, &methods);
     }
     print_table("all", &totals, &methods);
+    print_table("all but univ", &totals_wo_univ, &methods);
+    print_paired(&paired);
+}
+
+/// Exact two-sided sign test on discordant pairs (McNemar): `b` crossings
+/// where only the first model collided, `c` where only the second did.
+fn mcnemar_p(b: usize, c: usize) -> f64 {
+    let n = b + c;
+    if n == 0 {
+        return 1.0;
+    }
+    // P(X <= min(b, c)) for X ~ Binomial(n, 1/2), doubled.
+    let mut pmf = 0.5f64.powi(n as i32);
+    let mut tail = 0.0;
+    for k in 0..=b.min(c) {
+        if k > 0 {
+            pmf *= (n - k + 1) as f64 / k as f64;
+        }
+        tail += pmf;
+    }
+    (2.0 * tail).min(1.0)
+}
+
+/// Wilson 95 % interval for `k` successes in `n`.
+fn wilson(k: usize, n: usize) -> (f64, f64) {
+    if n == 0 {
+        return (0.0, 1.0);
+    }
+    let (z, n, p) = (1.96f64, n as f64, k as f64 / n as f64);
+    let centre = (p + z * z / (2.0 * n)) / (1.0 + z * z / n);
+    let half = z / (1.0 + z * z / n) * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt();
+    ((centre - half).max(0.0), (centre + half).min(1.0))
+}
+
+fn print_paired(paired: &BTreeMap<(&str, usize), BTreeMap<&str, bool>>) {
+    println!("== paired collision comparisons (same crossings; exact McNemar test)");
+    let pairs = [
+        ("cv", "snapshot"),
+        ("learned", "snapshot"),
+        ("learned", "cv"),
+        ("blend", "cv"),
+    ];
+    for (scope, keep) in [("all", None), ("all but univ", Some("univ"))] {
+        for (a, b) in pairs {
+            let (mut only_a, mut only_b) = (0, 0);
+            for ((scene, _), r) in paired {
+                if Some(*scene) == keep {
+                    continue;
+                }
+                match (r.get(a), r.get(b)) {
+                    (Some(true), Some(false)) => only_a += 1,
+                    (Some(false), Some(true)) => only_b += 1,
+                    _ => {}
+                }
+            }
+            println!(
+                "  {scope:12} {a:>8} vs {b:<8}: only {a} collided {only_a:>3}, only {b} collided {only_b:>3}, p = {:.4}",
+                mcnemar_p(only_a, only_b)
+            );
+        }
+    }
 }
 
 fn print_table(name: &str, t: &BTreeMap<&str, Tally>, methods: &[&str]) {
     println!("== {name}");
     println!(
-        "  {:9} {:>8} {:>10} {:>9} {:>10} {:>14}",
-        "model", "episodes", "collisions", "reached", "mean time", "mean min clear"
+        "  {:9} {:>8} {:>10} {:>15} {:>9} {:>10} {:>14}",
+        "model", "episodes", "collisions", "95% CI", "reached", "mean time", "mean min clear"
     );
     for m in methods {
         let x = t.get(m).copied().unwrap_or_default();
         let n = x.episodes.max(1) as f64;
+        let (lo, hi) = wilson(x.collided, x.episodes);
         println!(
-            "  {m:9} {:>8} {:>9.0}% {:>8.0}% {:>9.1}s {:>13.2}m",
+            "  {m:9} {:>8} {:>9.1}% {:>6.1}-{:<6.1}% {:>8.0}% {:>9.1}s {:>13.2}m",
             x.episodes,
             100.0 * x.collided as f64 / n,
+            100.0 * lo,
+            100.0 * hi,
             100.0 * x.reached as f64 / n,
             x.time_s / n,
             x.min_clearance_m / n
