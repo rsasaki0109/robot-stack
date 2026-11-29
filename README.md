@@ -19,7 +19,7 @@ use robot_stack::{foresight, navigation, manipulation};
 | module | feature | crate | repository | what it does |
 |---|---|---|---|---|
 | `foresight` | always | `robot_foresight` | [robot-foresight](https://github.com/rsasaki0109/robot-foresight) | forecasts of future world states; a pipeline where learned and classical algorithms are interchangeable; tracking |
-| `navigation` | default | `robot_navigation` | [robot-navigation](https://github.com/rsasaki0109/robot-navigation) | 3D space-time navigation over a forecast; a full classical 2D stack in `planar` |
+| `navigation` | default | `robot_navigation` | [robot-navigation](https://github.com/rsasaki0109/robot-navigation) | 3D space-time navigation over a forecast; terrain (slopes, energy, airspace over a DEM); a full classical 2D stack in `planar` |
 | `manipulation` | default | `robot_manipulation` | [robot-manipulation](https://github.com/rsasaki0109/robot-manipulation) | forecast-aware arm motion (path-velocity decomposition) and grasp planning |
 | `locomotion` | default | `robot_locomotion` | [robot-locomotion](https://github.com/rsasaki0109/robot-locomotion) | legged walking templates: LIPM/DCM, capture point, ZMP preview, footsteps |
 | `planning` | `planning` | `robo_planning` | [robot-planning](https://github.com/rsasaki0109/robot-planning) | motion planning by robot type and task |
