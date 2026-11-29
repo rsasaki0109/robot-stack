@@ -95,6 +95,41 @@ base: arrives at 7.42 s over 11.12 m; executed against the real worker, closest 
 reach: starts 7.42 s, coworker's hand leaves 8.92 s, arm at the pre-grasp 9.62 s (waited 1.60 s)
 ```
 
+## Benchmark: does a learned forecaster collide less in a real crowd?
+
+```bash
+# data: python3 training/download.py in robot-foresight
+cargo run --release --example crowd_crossing --features navigation -- \
+    <robot-foresight>/data/eth_ucy <robot-foresight>/models/eth_ucy 12
+```
+
+A robot (radius 0.25 m, up to 1.0 m/s) crosses each ETH/UCY scene 10 m
+across the main pedestrian flow, through the **recorded** pedestrians. Every
+0.4 s it replans with the navigation pipeline on a forecast made from the
+last 3.2 s of observations only, then executes 0.4 s of the plan against what
+the pedestrians really did. A collision is any moment closer than 0.5 m
+(robot + pedestrian radii). Same planner, four world models; the learned
+forecaster on each scene is the one trained without that scene. 12 crossings
+per scene, 60 per model ([full output](results/crowd_crossing_12.txt)):
+
+| world model | collisions, all scenes | collisions, without UNIV | reached goal | mean time | mean closest approach |
+|---|---:|---:|---:|---:|---:|
+| snapshot (nothing moves) | 53 % | 42 % (20/48) | 100 % | 10.0 s | 0.32 m |
+| constant velocity | 37 % | 21 % (10/48) | 75 % | 17.5 s | 0.52 m |
+| **learned** | **30 %** | **12.5 % (6/48)** | 72 % | 18.4 s | 0.59 m |
+| learned 70 % + constant velocity 30 % | 32 % | 15 % (7/48) | 72 % | 18.1 s | 0.62 m |
+
+- Forecasting at all halves the collisions of a snapshot planner; the learned
+  forecaster removes a further 4 of the 10 constant-velocity collisions
+  outside UNIV and keeps the robot farther from people, at about 1 s more
+  per crossing.
+- UNIV is a dense crowd: every model collides in every crossing there (the
+  robot finds no certified plan, waits, and is walked into).
+- The recorded pedestrians do not react to the robot, so some collisions
+  happen while it stands still; real people would step aside.
+- 48 crossings per model is a small sample: 10 against 6 collisions is a
+  trend, not a statistically established difference.
+
 ## Versioning
 
 Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`

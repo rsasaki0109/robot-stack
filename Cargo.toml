@@ -14,9 +14,9 @@ categories = ["science::robotics"]
 # robot_navigation and robot_manipulation depend on, so its types are shared;
 # robo-planning uses the same `branch = "main"` specifier as robo-control.
 [dependencies]
-robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "58b11cb82ad9c944b44f4fe8155e4e42d316c7b5" }
-robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "66d8f8c3b981ae59687b15bcf0b1103973e25f5f", optional = true }
-robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "554f5e1eb87a5ad2b54dfe713d94191b6cc66d0b", optional = true }
+robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "71e20a104ff1923fcf3c763a0d94b24f31d28f3b" }
+robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "87f8f3d5c0d4b61ab4be84ad905f996851cfa194", optional = true }
+robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "f41af526f0ca638559e810ece4e405f46e9b966d", optional = true }
 robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", rev = "b494d21167ae9733732130879316eb0287447f01", optional = true }
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }
 robo-control = { git = "https://github.com/rsasaki0109/robot-control", rev = "f6d581406c46fa42b2a375758196c402f83ca42e", optional = true }
@@ -39,6 +39,10 @@ control = ["dep:robo-control"]
 localization = ["dep:robo-localization"]
 perception = ["dep:factor-tracker-core", "dep:factor-tracker-engine"]
 full = ["navigation", "manipulation", "locomotion", "planning", "control", "localization", "perception"]
+
+[[example]]
+name = "crowd_crossing"
+required-features = ["navigation"]
 
 [[example]]
 name = "warehouse_pick"
