@@ -109,26 +109,41 @@ across the main pedestrian flow, through the **recorded** pedestrians. Every
 last 3.2 s of observations only, then executes 0.4 s of the plan against what
 the pedestrians really did. A collision is any moment closer than 0.5 m
 (robot + pedestrian radii). Same planner, four world models; the learned
-forecaster on each scene is the one trained without that scene. 12 crossings
-per scene, 60 per model ([full output](results/crowd_crossing_12.txt)):
+forecaster on each scene is the one trained without that scene. 40 crossings
+per scene, 200 per model ([full output](results/crowd_crossing_40.txt); an
+earlier 12-per-scene run is in [results/crowd_crossing_12.txt](results/crowd_crossing_12.txt)):
 
-| world model | collisions, all scenes | collisions, without UNIV | reached goal | mean time | mean closest approach |
-|---|---:|---:|---:|---:|---:|
-| snapshot (nothing moves) | 53 % | 42 % (20/48) | 100 % | 10.0 s | 0.32 m |
-| constant velocity | 37 % | 21 % (10/48) | 75 % | 17.5 s | 0.52 m |
-| **learned** | **30 %** | **12.5 % (6/48)** | 72 % | 18.4 s | 0.59 m |
-| learned 70 % + constant velocity 30 % | 32 % | 15 % (7/48) | 72 % | 18.1 s | 0.62 m |
+| world model | collisions, all scenes (95 % CI) | collisions, without UNIV (95 % CI) | reached goal (without UNIV) | mean time (without UNIV) |
+|---|---:|---:|---:|---:|
+| snapshot (nothing moves) | 57.5 % (50.6-64.1) | 46.9 % (39.3-54.6) | 100 % | 10.0 s |
+| constant velocity | 30.0 % (24.1-36.7) | 12.5 % (8.2-18.5) | 95 % | 13.5 s |
+| learned | 28.5 % (22.7-35.1) | 10.6 % (6.7-16.4) | 92 % | 14.9 s |
+| learned 70 % + constant velocity 30 % | 28.0 % (22.2-34.6) | 10.0 % (6.2-15.6) | 92 % | 14.7 s |
 
-- Forecasting at all halves the collisions of a snapshot planner; the learned
-  forecaster removes a further 4 of the 10 constant-velocity collisions
-  outside UNIV and keeps the robot farther from people, at about 1 s more
-  per crossing.
+The same crossings run under every model, so collisions are compared pairwise
+(exact McNemar test on the crossings where only one of the two collided):
+
+| comparison | only the first collided | only the second collided | p |
+|---|---:|---:|---:|
+| constant velocity vs snapshot | 4 | 59 | < 0.0001 |
+| learned vs snapshot | 3 | 61 | < 0.0001 |
+| learned vs constant velocity | 4 | 7 | 0.55 |
+| blend vs constant velocity | 1 | 5 | 0.22 |
+
+- **Planning on a forecast is what matters:** it cuts collisions from 47 % to
+  10-13 % outside UNIV, decisively.
+- **The learned forecaster is not (yet) measurably safer than constant
+  velocity here.** It and the blend collide slightly less and keep slightly
+  more distance, but the difference is within noise at 200 crossings, and
+  they take about 1.3 s longer per crossing. An earlier 48-crossing run
+  suggested 21 % vs 12.5 %; the larger run shows that was mostly sampling
+  noise. This matches the forecast metrics: the learned model's most likely
+  mode is no better than constant velocity, and its extra modes mostly make
+  the robot more cautious.
 - UNIV is a dense crowd: every model collides in every crossing there (the
   robot finds no certified plan, waits, and is walked into).
 - The recorded pedestrians do not react to the robot, so some collisions
   happen while it stands still; real people would step aside.
-- 48 crossings per model is a small sample: 10 against 6 collisions is a
-  trend, not a statistically established difference.
 
 ## Versioning
 
