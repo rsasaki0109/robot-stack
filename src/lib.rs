@@ -68,7 +68,7 @@ pub const COMPONENTS: &[(&str, &str)] = &[
     ),
     (
         "robot-navigation",
-        "5badb6d52c854cac2266ac5b832df28b69193235",
+        "ce7f37bbd9c3f18b60d1c7257b39efd988151651",
     ),
     (
         "robot-manipulation",
