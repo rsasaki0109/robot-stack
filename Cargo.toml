@@ -17,7 +17,7 @@ categories = ["science::robotics"]
 [dependencies]
 robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "7f7dce8d6b80e638930010bbb2d5c42ec28ba5b3" }
 robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "941a4515b8e2f7bc8cacab424e889d0c75e2e22e", optional = true }
-robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "fca2d119097d9c246ed6ee1b9dda6c8ca49c6354", optional = true }
+robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "165adf04ad71148f00494536010912fb7944f840", optional = true }
 robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "f075ea4c7b2f913f22197cb4ab70ed413b5714a6", optional = true }
 robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", rev = "b494d21167ae9733732130879316eb0287447f01", optional = true }
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }
