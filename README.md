@@ -148,6 +148,40 @@ The same crossings run under every model, so collisions are compared pairwise
 - The recorded pedestrians do not react to the robot, so some collisions
   happen while it stands still; real people would step aside.
 
+## Benchmark: a costmap's obstacles or a forecast, indoors (THÖR)
+
+The same question indoors, with a costmap's view of people as the
+baseline: `examples/thor_crossing.rs` on
+[THÖR](https://zenodo.org/records/3382145) (Rudenko et al., RA-L 2020;
+CC BY 4.0), 13 runs of about five minutes in which 9-10 people walk between
+goals in a lab, tracked by motion capture (`scripts/thor_tracks.py` fetches
+the runs and reduces each helmet to a 2D track at 2.5 Hz).
+
+- **Room:** the lab's furniture is not in the tracks, so the free space is
+  where people walked (0.4 m cells within 0.3 m of any tracked person in a
+  run of that experiment, the largest connected part); the rest is wall.
+- **Crossings:** 16 start times per run, alternating between a crossing
+  along the walked space and one across it, both ways. A robot (0.25 m
+  radius, 1 m/s) replans every 0.4 s with `SpaceTimeAstar` and executes
+  0.4 s against what people really did; a collision is any moment closer
+  than 0.5 m. People do not react to the robot.
+- **World models, same planner:** `static` (everyone where they are now,
+  standing still: a costmap's obstacle layer) and `cv` (constant velocity,
+  uncertainty growing 0.15 m/s).
+
+208 crossings per model ([full output](results/thor_crossing_16.txt)):
+
+| world model | collisions (95 % CI) | reached goal | mean time | mean min clearance |
+|---|---:|---:|---:|---:|
+| static (costmap obstacles) | 30.3 % (24.4-36.8) | 100 % | 7.5 s | 0.33 m |
+| constant velocity forecast | 16.3 % (11.9-22.0) | 88 % | 12.4 s | 0.38 m |
+
+Paired on the same crossings, only the forecast collided in 13, only the
+static map in 42 (exact McNemar p = 0.0001). Planning on where people will
+be halves collisions in a real indoor crowd; the price is caution: crossings
+take 5 s longer on average, and 12 % do not finish in 40 s (the robot waits
+for gaps that do not come in the narrow parts of the lab).
+
 ## Versioning
 
 Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`

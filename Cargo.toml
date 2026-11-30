@@ -48,6 +48,10 @@ name = "crowd_crossing"
 required-features = ["navigation"]
 
 [[example]]
+name = "thor_crossing"
+required-features = ["navigation"]
+
+[[example]]
 name = "warehouse_pick"
 required-features = ["navigation", "manipulation"]
 test = true
