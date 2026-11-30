@@ -11,11 +11,13 @@ keywords = ["robotics", "navigation", "manipulation", "planning", "control"]
 categories = ["science::robotics"]
 
 # Every component is pinned. robot_foresight's revision must match the one
-# robot_navigation and robot_manipulation depend on, so its types are shared;
+# robot_navigation and robot_manipulation depend on, and robot_navigation's the
+# one robot_mission depends on, so its types are shared;
 # robo-planning uses the same `branch = "main"` specifier as robo-control.
 [dependencies]
 robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "7f7dce8d6b80e638930010bbb2d5c42ec28ba5b3" }
-robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "ce7f37bbd9c3f18b60d1c7257b39efd988151651", optional = true }
+robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "941a4515b8e2f7bc8cacab424e889d0c75e2e22e", optional = true }
+robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "c8c5669206d09d0ca9d56567f1e621a38b3de9a1", optional = true }
 robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "f075ea4c7b2f913f22197cb4ab70ed413b5714a6", optional = true }
 robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", rev = "b494d21167ae9733732130879316eb0287447f01", optional = true }
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }
@@ -32,13 +34,14 @@ nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 [features]
 default = ["navigation", "manipulation", "locomotion"]
 navigation = ["dep:robot_navigation"]
+mission = ["navigation", "dep:robot_mission"]
 manipulation = ["dep:robot_manipulation"]
 locomotion = ["dep:robot_locomotion"]
 planning = ["dep:robo-planning"]
 control = ["dep:robo-control"]
 localization = ["dep:robo-localization"]
 perception = ["dep:factor-tracker-core", "dep:factor-tracker-engine"]
-full = ["navigation", "manipulation", "locomotion", "planning", "control", "localization", "perception"]
+full = ["navigation", "mission", "manipulation", "locomotion", "planning", "control", "localization", "perception"]
 
 [[example]]
 name = "crowd_crossing"

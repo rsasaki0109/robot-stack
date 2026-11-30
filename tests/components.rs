@@ -7,7 +7,7 @@ use std::any::type_name;
 fn foresight_is_always_there() {
     let set = robot_stack::foresight::ForecastSet::empty(0.0);
     assert!(set.agents.is_empty());
-    assert_eq!(robot_stack::COMPONENTS.len(), 8);
+    assert_eq!(robot_stack::COMPONENTS.len(), 9);
 }
 
 #[cfg(feature = "navigation")]
@@ -37,6 +37,32 @@ fn navigation_takes_the_shared_forecast_type() {
         .decide(&p)
         .selected()
         .is_some());
+}
+
+#[cfg(feature = "mission")]
+#[test]
+fn mission_shares_the_navigation_types() {
+    // Compiles only if robot_mission and robot_stack resolve the same
+    // robot_navigation revision.
+    let vehicle: robot_stack::navigation::TerrainVehicle =
+        robot_stack::navigation::TerrainVehicle::legged();
+    assert!(vehicle.grade_decay > 0.0);
+    let c = robot_stack::mission::parse_command("go to the bedroom upstairs").unwrap();
+    assert_eq!(c.target, "bedroom");
+    assert_eq!(c.floor, robot_stack::mission::FloorQualifier::Up);
+    let level = robot_stack::mission::Level {
+        floor: 0,
+        field: robot_stack::navigation::HeightField::new(
+            glam::DVec2::ZERO,
+            1.0,
+            2,
+            2,
+            vec![0.0; 4],
+        )
+        .unwrap(),
+        seed: glam::DVec2::ZERO,
+    };
+    assert_eq!(level.field.dims(), (2, 2));
 }
 
 #[cfg(feature = "manipulation")]

@@ -20,6 +20,7 @@ use robot_stack::{foresight, navigation, manipulation};
 |---|---|---|---|---|
 | `foresight` | always | `robot_foresight` | [robot-foresight](https://github.com/rsasaki0109/robot-foresight) | forecasts of future world states; a pipeline where learned and classical algorithms are interchangeable; tracking |
 | `navigation` | default | `robot_navigation` | [robot-navigation](https://github.com/rsasaki0109/robot-navigation) | 3D space-time navigation over a forecast; terrain (slopes, energy, airspace over a DEM); a full classical 2D stack in `planar` |
+| `mission` | `mission` | `robot_mission` | [robot-mission](https://github.com/rsasaki0109/robot-mission) | the mission layer: buildings from scan semantics (floors, rooms, stairs), goals in words ("go to the bedroom upstairs"), plans across floors |
 | `manipulation` | default | `robot_manipulation` | [robot-manipulation](https://github.com/rsasaki0109/robot-manipulation) | forecast-aware arm motion (path-velocity decomposition) and grasp planning |
 | `locomotion` | default | `robot_locomotion` | [robot-locomotion](https://github.com/rsasaki0109/robot-locomotion) | legged walking templates: LIPM/DCM, capture point, ZMP preview, footsteps |
 | `planning` | `planning` | `robo_planning` | [robot-planning](https://github.com/rsasaki0109/robot-planning) | motion planning by robot type and task |
@@ -37,6 +38,7 @@ tested with.
 graph LR
   stack[robot-stack] --> foresight[robot-foresight]
   stack --> navigation[robot-navigation]
+  stack --> mission[robot-mission]
   stack --> manipulation[robot-manipulation]
   stack --> locomotion[robot-locomotion]
   stack --> planning[robot-planning]
@@ -44,6 +46,7 @@ graph LR
   stack --> localization[robot-localization]
   stack --> perception[robot-perception]
   navigation --> foresight
+  mission --> navigation
   manipulation --> foresight
   control --> planning
   localization -. render .-> planning
@@ -150,9 +153,9 @@ The same crossings run under every model, so collisions are compared pairwise
 Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`
 follows `main` with the same specifier `robo-control` uses, so both share one
 copy, and `Cargo.lock` records the exact commit. `robot_foresight` must be the
-same revision that `robot-navigation` and `robot-manipulation` pin, or their
-types would not be shared; `tests/components.rs` fails to compile if they
-diverge. CI builds and tests the default features and `full`, and runs the
+same revision that `robot-navigation` and `robot-manipulation` pin, and
+`robot-navigation` the revision `robot-mission` pins, or their types would
+not be shared; `tests/components.rs` fails to compile if they diverge. CI builds and tests the default features and `full`, and runs the
 example. `full` needs Rust 1.89 (robot-perception's MSRV).
 
 To move a component forward: update its `rev` in `Cargo.toml` and

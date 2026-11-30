@@ -5,6 +5,7 @@
 //! |---|---|---|
 //! | [`foresight`] | `robot_foresight` | forecasts of future world states; the hybrid learned/classical pipeline |
 //! | `navigation` | `robot_navigation` | 3D space-time navigation; the classical 2D stack in `planar` |
+//! | `mission` | `robot_mission` | buildings from scan semantics, goals in words, plans across floors |
 //! | `manipulation` | `robot_manipulation` | forecast-aware arm motion and grasp planning |
 //! | `locomotion` | `robot_locomotion` | legged walking templates (LIPM/DCM, ZMP preview, footsteps) |
 //! | `planning` | `robo_planning` | motion planning by robot type and task |
@@ -27,6 +28,11 @@ pub use robot_foresight as foresight;
 /// 3D space-time navigation and the classical 2D stack (`robot_navigation`).
 #[cfg(feature = "navigation")]
 pub use robot_navigation as navigation;
+
+/// The mission layer: buildings from scan semantics (floors, rooms,
+/// stairs), goals in words, plans across floors (`robot_mission`).
+#[cfg(feature = "mission")]
+pub use robot_mission as mission;
 
 /// Forecast-aware arm motion and grasp planning (`robot_manipulation`).
 #[cfg(feature = "manipulation")]
@@ -68,8 +74,9 @@ pub const COMPONENTS: &[(&str, &str)] = &[
     ),
     (
         "robot-navigation",
-        "ce7f37bbd9c3f18b60d1c7257b39efd988151651",
+        "941a4515b8e2f7bc8cacab424e889d0c75e2e22e",
     ),
+    ("robot-mission", "c8c5669206d09d0ca9d56567f1e621a38b3de9a1"),
     (
         "robot-manipulation",
         "f075ea4c7b2f913f22197cb4ab70ed413b5714a6",

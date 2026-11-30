@@ -318,9 +318,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "robot_mission"
+version = "0.1.0"
+source = "git+https://github.com/rsasaki0109/robot-mission?rev=c8c5669206d09d0ca9d56567f1e621a38b3de9a1#c8c5669206d09d0ca9d56567f1e621a38b3de9a1"
+dependencies = [
+ "glam 0.29.3",
+ "robot_foresight",
+ "robot_navigation",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "robot_navigation"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-navigation?rev=ce7f37bbd9c3f18b60d1c7257b39efd988151651#ce7f37bbd9c3f18b60d1c7257b39efd988151651"
+source = "git+https://github.com/rsasaki0109/robot-navigation?rev=941a4515b8e2f7bc8cacab424e889d0c75e2e22e#941a4515b8e2f7bc8cacab424e889d0c75e2e22e"
 dependencies = [
  "glam 0.29.3",
  "robot_foresight",
@@ -343,6 +356,7 @@ dependencies = [
  "robot_foresight",
  "robot_locomotion",
  "robot_manipulation",
+ "robot_mission",
  "robot_navigation",
 ]
 
