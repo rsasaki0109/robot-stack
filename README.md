@@ -169,6 +169,18 @@ the runs and reduces each helmet to a 2D track at 2.5 Hz).
   standing still: a costmap's obstacle layer) and `cv` (constant velocity,
   uncertainty growing 0.15 m/s).
 
+<p align="center"><img src="docs/media/thor_replay.gif" width="100%" alt="One THÖR crossing replayed side by side: the robot that treats people as still obstacles walks into a group crossing its path; the one planning on a constant-velocity forecast swings behind them and arrives at the same time without contact"></p>
+
+One of the crossings (`examples/thor_replay.rs`, Exp 1 run 3, crossing
+7), the same planner on both sides. Left, people as a costmap has them:
+the robot heads straight for the goal and a group walks into its path
+(closer than 0.5 m at 3.4 s; 0.38 m of overlap). Right, the same people
+forecast 3 s ahead: it swings behind the group and arrives in the same
+4.8 s, never closer than 0.39 m of clearance. Run without arguments, the
+example lists every crossing where only the costmap model collided and the
+forecast one arrived: 37 of the 42 where only the costmap collided (in the
+other 5 the forecast robot did not arrive within 40 s).
+
 208 crossings per model ([full output](results/thor_crossing_16.txt)):
 
 | world model | collisions (95 % CI) | reached goal | mean time | mean min clearance |

@@ -30,6 +30,9 @@ glam = { version = "0.29", features = ["serde"] }
 [dev-dependencies]
 # Same nalgebra as factor-tracker, to build observations in tests.
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+# GIFs of the examples.
+color_quant = "1.1"
+gif = "0.14"
 
 [features]
 default = ["navigation", "manipulation", "locomotion"]
@@ -49,6 +52,10 @@ required-features = ["navigation"]
 
 [[example]]
 name = "thor_crossing"
+required-features = ["navigation"]
+
+[[example]]
+name = "thor_replay"
 required-features = ["navigation"]
 
 [[example]]

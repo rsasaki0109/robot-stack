@@ -1,0 +1,370 @@
+//! What `thor_crossing` and `thor_replay` share: THÖR runs, the room from
+//! where people walked, and one crossing.
+
+#![allow(dead_code)]
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+
+use glam::DVec3;
+use robot_stack::foresight::{
+    AgentTrack, ConstantVelocityForecaster, ForecastSet, Forecaster, TimedState,
+};
+use robot_stack::navigation::{KinematicLimits, NavProblem, SpaceTimeAstar, VoxelGrid};
+
+pub(crate) const FRAME_DT_S: f64 = 0.4;
+pub(crate) const ROBOT_RADIUS_M: f64 = 0.25;
+pub(crate) const PED_RADIUS_M: f64 = 0.25;
+pub(crate) const MAX_EPISODE_S: f64 = 40.0;
+pub(crate) const CELL_M: f64 = 0.4;
+pub(crate) const RUNS: [&str; 13] = [
+    "Exp_1_run_1",
+    "Exp_1_run_2",
+    "Exp_1_run_3",
+    "Exp_1_run_4",
+    "Exp_2_run_1",
+    "Exp_2_run_2",
+    "Exp_2_run_3",
+    "Exp_2_run_4",
+    "Exp_2_run_5",
+    "Exp_3_run_1",
+    "Exp_3_run_2",
+    "Exp_3_run_3",
+    "Exp_3_run_4",
+];
+
+/// Recorded people of one run: id -> (time, position), sorted by time.
+pub(crate) struct Run {
+    pub(crate) people: BTreeMap<i64, Vec<(f64, DVec3)>>,
+    pub(crate) end_s: f64,
+}
+
+impl Run {
+    pub(crate) fn load(text: &str) -> Self {
+        let mut people: BTreeMap<i64, Vec<(f64, DVec3)>> = BTreeMap::new();
+        let mut end_s: f64 = 0.0;
+        for line in text.lines().skip(1) {
+            let f: Vec<&str> = line.split(',').collect();
+            if f.len() < 5 || f[2] == "Velodyne" {
+                continue;
+            }
+            let (Ok(t), Ok(id), Ok(x), Ok(y)) = (
+                f[0].parse::<f64>(),
+                f[1].parse::<i64>(),
+                f[3].parse::<f64>(),
+                f[4].parse::<f64>(),
+            ) else {
+                continue;
+            };
+            end_s = end_s.max(t);
+            people
+                .entry(id)
+                .or_default()
+                .push((t, DVec3::new(x, y, 0.0)));
+        }
+        Self { people, end_s }
+    }
+
+    pub(crate) fn position(track: &[(f64, DVec3)], t: f64) -> Option<DVec3> {
+        let (first, last) = (track.first()?, track.last()?);
+        if t < first.0 || t > last.0 {
+            return None;
+        }
+        let i = track
+            .partition_point(|p| p.0 <= t)
+            .min(track.len() - 1)
+            .max(1);
+        let (a, b) = (track[i - 1], track[i]);
+        if b.0 - a.0 > 1.5 * FRAME_DT_S {
+            return None;
+        }
+        Some(if b.0 <= a.0 {
+            b.1
+        } else {
+            a.1.lerp(b.1, ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0))
+        })
+    }
+
+    pub(crate) fn present(&self, t: f64) -> Vec<DVec3> {
+        self.people
+            .values()
+            .filter_map(|tr| Self::position(tr, t))
+            .collect()
+    }
+
+    /// The last 3.2 s of everyone seen now; with `still`, every
+    /// observation is moved to where they are now (no motion to forecast).
+    pub(crate) fn tracks(&self, now: f64, still: bool) -> Vec<AgentTrack> {
+        self.people
+            .iter()
+            .filter_map(|(id, tr)| {
+                let mut history: Vec<TimedState> = tr
+                    .iter()
+                    .filter(|(t, _)| *t <= now + 1e-9 && *t > now - 8.0 * FRAME_DT_S + 1e-9)
+                    .map(|(t, p)| TimedState {
+                        t_s: *t,
+                        position_m: *p,
+                        velocity_mps: DVec3::ZERO,
+                    })
+                    .collect();
+                let last = history.last()?.position_m;
+                if (history.last()?.t_s - now).abs() > 1e-6 || history.len() < 2 {
+                    return None;
+                }
+                if still {
+                    for s in &mut history {
+                        s.position_m = last;
+                    }
+                }
+                Some(AgentTrack {
+                    agent_id: *id as u64,
+                    radius_m: PED_RADIUS_M,
+                    history,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Free space: cells people walked through in any run of the experiment.
+pub(crate) fn free_space(runs: &[&Run]) -> HashSet<(i64, i64)> {
+    let mut free = HashSet::new();
+    walked(runs, &mut free);
+    // Keep the largest connected part: crossings must be possible.
+    let mut best: HashSet<(i64, i64)> = HashSet::new();
+    let mut seen: HashSet<(i64, i64)> = HashSet::new();
+    for &c in &free {
+        if seen.contains(&c) {
+            continue;
+        }
+        let mut part = HashSet::from([c]);
+        let mut stack = vec![c];
+        seen.insert(c);
+        while let Some((x, y)) = stack.pop() {
+            for n in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if free.contains(&n) && seen.insert(n) {
+                    part.insert(n);
+                    stack.push(n);
+                }
+            }
+        }
+        if part.len() > best.len() {
+            best = part;
+        }
+    }
+    best
+}
+
+fn walked(runs: &[&Run], free: &mut HashSet<(i64, i64)>) {
+    for r in runs {
+        for tr in r.people.values() {
+            for (_, p) in tr {
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        let c = (
+                            ((p.x + f64::from(dx) * 0.3) / CELL_M).floor() as i64,
+                            ((p.y + f64::from(dy) * 0.3) / CELL_M).floor() as i64,
+                        );
+                        free.insert(c);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The map: a 0.4 m grid over the walked space, walls elsewhere; and two
+/// crossings, along the walked space and across it.
+pub(crate) fn room(free: &HashSet<(i64, i64)>) -> (Arc<VoxelGrid>, [DVec3; 4]) {
+    let (x0, x1) = (
+        free.iter().map(|c| c.0).min().unwrap_or(0) - 1,
+        free.iter().map(|c| c.0).max().unwrap_or(0) + 1,
+    );
+    let (y0, y1) = (
+        free.iter().map(|c| c.1).min().unwrap_or(0) - 1,
+        free.iter().map(|c| c.1).max().unwrap_or(0) + 1,
+    );
+    let dims = [(x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize, 1];
+    let origin = DVec3::new(x0 as f64 * CELL_M, y0 as f64 * CELL_M, 0.0);
+    let mut map = VoxelGrid::new(origin, CELL_M, dims).expect("grid");
+    for ix in 0..dims[0] {
+        for iy in 0..dims[1] {
+            let c = (x0 + ix as i64, y0 + iy as i64);
+            map.set_occupied_cell([ix, iy, 0], !free.contains(&c));
+        }
+    }
+    // Crossing points: along the walked space's long axis and across it,
+    // at cells with free space 0.8 m around them.
+    let centres: Vec<DVec3> = free
+        .iter()
+        .filter(|c| (-2..=2).all(|dx| (-2..=2).all(|dy| free.contains(&(c.0 + dx, c.1 + dy)))))
+        .map(|c| {
+            DVec3::new(
+                (c.0 as f64 + 0.5) * CELL_M,
+                (c.1 as f64 + 0.5) * CELL_M,
+                CELL_M * 0.5,
+            )
+        })
+        .collect();
+    let n = centres.len().max(1) as f64;
+    let mean = centres.iter().copied().sum::<DVec3>() / n;
+    let (mut sxx, mut sxy, mut syy) = (0.0, 0.0, 0.0);
+    for c in &centres {
+        let d = *c - mean;
+        sxx += d.x * d.x;
+        sxy += d.x * d.y;
+        syy += d.y * d.y;
+    }
+    let angle = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+    let long = DVec3::new(angle.cos(), angle.sin(), 0.0);
+    let across = DVec3::new(-long.y, long.x, 0.0);
+    let extent = |axis: DVec3| {
+        centres
+            .iter()
+            .map(|c| (*c - mean).dot(axis).abs())
+            .fold(0.0, f64::max)
+    };
+    let nearest = |p: DVec3| {
+        centres
+            .iter()
+            .copied()
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            .unwrap_or(p)
+    };
+    let (el, ea) = (0.6 * extent(long), 0.7 * extent(across));
+    let corners = [
+        nearest(mean - long * el),
+        nearest(mean + long * el),
+        nearest(mean - across * ea),
+        nearest(mean + across * ea),
+    ];
+    (Arc::new(map), corners)
+}
+
+/// The robot at one replanning step: where it is, the plan it follows
+/// next, and the forecast it planned on.
+#[derive(Clone, Debug)]
+pub(crate) struct Step {
+    pub(crate) t_s: f64,
+    pub(crate) at: DVec3,
+    pub(crate) plan: Vec<(f64, DVec3)>,
+    pub(crate) forecast: ForecastSet,
+}
+
+/// One crossing; returns (collided, reached, time, min clearance).
+pub(crate) fn episode(
+    run: &Run,
+    map: &Arc<VoxelGrid>,
+    still: bool,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+) -> (bool, bool, f64, f64) {
+    episode_traced(run, map, still, t0, start, goal, &mut Vec::new())
+}
+
+/// [`episode`], recording each replanning step in `trace`.
+pub(crate) fn episode_traced(
+    run: &Run,
+    map: &Arc<VoxelGrid>,
+    still: bool,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+    trace: &mut Vec<Step>,
+) -> (bool, bool, f64, f64) {
+    let forecaster = ConstantVelocityForecaster {
+        dt_s: 0.2,
+        sigma0_m: 0.05,
+        sigma_growth_mps: if still { 0.0 } else { 0.15 },
+    };
+    let planner = SpaceTimeAstar {
+        max_duration_s: 30.0,
+        max_expansions: 60_000,
+        ..SpaceTimeAstar::default()
+    };
+    let (mut p, mut t) = (start, t0);
+    let mut min_clear = f64::INFINITY;
+    while t < t0 + MAX_EPISODE_S {
+        if p.distance(goal) <= 0.4 {
+            return (min_clear <= 0.0, true, t - t0, min_clear);
+        }
+        let forecast = forecaster
+            .forecast(&run.tracks(t, still), t, 6.0)
+            .expect("forecast");
+        let problem = NavProblem {
+            map: map.clone(),
+            forecast: Arc::new(forecast),
+            start_m: p,
+            start_t_s: t,
+            goal_m: goal,
+            goal_tolerance_m: 0.4,
+            robot_radius_m: ROBOT_RADIUS_M,
+            limits: KinematicLimits {
+                max_speed_mps: 1.0,
+                max_vertical_speed_mps: 0.0,
+            },
+            risk_threshold: 0.05,
+        };
+        let plan = planner.plan(&problem).ok();
+        trace.push(Step {
+            t_s: t,
+            at: p,
+            plan: plan.as_ref().map_or_else(Vec::new, |tr| {
+                (0..=30)
+                    .filter_map(|k| {
+                        let tt = t + 0.2 * f64::from(k);
+                        tr.position_at(tt).map(|q| (tt, q))
+                    })
+                    .collect()
+            }),
+            forecast: (*problem.forecast).clone(),
+        });
+        for k in 1..=8 {
+            let tt = t + FRAME_DT_S * f64::from(k) / 8.0;
+            let q = plan.as_ref().and_then(|tr| tr.position_at(tt)).unwrap_or(p);
+            for person in run.present(tt) {
+                min_clear = min_clear
+                    .min(q.truncate().distance(person.truncate()) - ROBOT_RADIUS_M - PED_RADIUS_M);
+            }
+        }
+        p = plan
+            .as_ref()
+            .and_then(|tr| tr.position_at(t + FRAME_DT_S))
+            .unwrap_or(p);
+        t += FRAME_DT_S;
+    }
+    (min_clear <= 0.0, false, MAX_EPISODE_S, min_clear)
+}
+
+/// The crossings of a run: `per_run` start times with at least four people
+/// in the room, spread over the run, alternating between the crossing
+/// along the walked space and the one across it, both ways. Each is
+/// (index, start time, start, goal).
+pub(crate) fn crossings(
+    run: &Run,
+    corners: &[DVec3; 4],
+    per_run: usize,
+) -> Vec<(usize, f64, DVec3, DVec3)> {
+    let candidates: Vec<f64> = (10..)
+        .map(|k| f64::from(k) * FRAME_DT_S)
+        .take_while(|t| *t < run.end_s - MAX_EPISODE_S)
+        .filter(|t| run.present(*t).len() >= 4)
+        .collect();
+    let stride = (candidates.len() / per_run).max(1);
+    candidates
+        .iter()
+        .step_by(stride)
+        .take(per_run)
+        .enumerate()
+        .map(|(i, &t0)| {
+            let (a, b) = if i % 2 == 0 {
+                (corners[0], corners[1])
+            } else {
+                (corners[2], corners[3])
+            };
+            let (s, g) = if (i / 2) % 2 == 0 { (a, b) } else { (b, a) };
+            (i, t0, s, g)
+        })
+        .collect()
+}

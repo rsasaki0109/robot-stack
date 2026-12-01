@@ -79,6 +79,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gif"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
+dependencies = [
+ "color_quant",
+ "weezl",
+]
+
+[[package]]
 name = "glam"
 version = "0.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -282,7 +292,7 @@ name = "robo-planning"
 version = "0.1.0"
 source = "git+https://github.com/rsasaki0109/robot-planning?branch=main#4a57604ac8b4413d289d72ed07d6ec9049fded1d"
 dependencies = [
- "gif",
+ "gif 0.13.3",
  "tiny-skia",
 ]
 
@@ -346,8 +356,10 @@ dependencies = [
 name = "robot_stack"
 version = "0.1.0"
 dependencies = [
+ "color_quant",
  "factor-tracker-core",
  "factor-tracker-engine",
+ "gif 0.14.2",
  "glam 0.29.3",
  "nalgebra 0.35.0",
  "robo-control",
