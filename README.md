@@ -248,6 +248,27 @@ be halves collisions in a real indoor crowd; the price is caution: crossings
 take 5 s longer on average, and 12 % do not finish in 40 s (the robot waits
 for gaps that do not come in the narrow parts of the lab).
 
+### When people step aside
+
+The recorded people do not see the robot. With `--react`, each one is
+pushed away from it by a social force (Helbing and Molnár 1995: 2.1 m/s²
+at contact, 0.3 m range, a third as strong for a robot behind them) and
+pulled back onto their recording by a critically damped spring (at most
+1 m off it, 1 m/s sideways); the forecast sees where they really went.
+Same 208 crossings ([full output](results/thor_crossing_16_react.txt)):
+
+| world model | collisions (95 % CI) | reached goal | mean time | mean min clearance |
+|---|---:|---:|---:|---:|
+| static (costmap obstacles) | 20.7 % (15.7-26.7) | 100 % | 7.4 s | 0.39 m |
+| constant velocity forecast | 12.0 % (8.3-17.1) | 88 % | 12.3 s | 0.43 m |
+
+Paired: only the forecast collided in 11, only the static map in 29 (exact
+McNemar p = 0.0064). People making room cut collisions by about a third
+for both, and the forecast still has about 40 % fewer. What is left is
+mostly people who would have to step aside faster than 1 m/s or who have
+the robot behind them. The reaction model is a simple one of our own
+choosing, not fitted to how THÖR's participants react to a robot.
+
 ## Versioning
 
 Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`

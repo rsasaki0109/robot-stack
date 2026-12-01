@@ -95,6 +95,17 @@ impl Run {
     /// The last 3.2 s of everyone seen now; with `still`, every
     /// observation is moved to where they are now (no motion to forecast).
     pub(crate) fn tracks(&self, now: f64, still: bool) -> Vec<AgentTrack> {
+        self.tracks_shifted(now, still, |_, _| DVec3::ZERO)
+    }
+
+    /// [`Run::tracks`], each observation of person `id` at `t` moved by
+    /// `shift(id, t)`: where people were who stepped aside.
+    pub(crate) fn tracks_shifted(
+        &self,
+        now: f64,
+        still: bool,
+        shift: impl Fn(i64, f64) -> DVec3,
+    ) -> Vec<AgentTrack> {
         self.people
             .iter()
             .filter_map(|(id, tr)| {
@@ -103,7 +114,7 @@ impl Run {
                     .filter(|(t, _)| *t <= now + 1e-9 && *t > now - 8.0 * FRAME_DT_S + 1e-9)
                     .map(|(t, p)| TimedState {
                         t_s: *t,
-                        position_m: *p,
+                        position_m: *p + shift(*id, *t),
                         velocity_mps: DVec3::ZERO,
                     })
                     .collect();
@@ -241,6 +252,89 @@ pub(crate) fn room(free: &HashSet<(i64, i64)>) -> (Arc<VoxelGrid>, [DVec3; 4]) {
     (Arc::new(map), corners)
 }
 
+/// People who step aside: each recorded track is pushed away from the
+/// robot by a social force (Helbing and Molnár 1995: `strength *
+/// exp((radii - distance) / range)`, weaker for a robot behind them) and
+/// pulled back onto the recording by a critically damped spring, so people
+/// still walk where they walked, around the robot.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Reaction {
+    /// Repulsion at contact (m/s^2).
+    pub(crate) strength_mps2: f64,
+    /// Its range (m).
+    pub(crate) range_m: f64,
+    /// Weight of a robot directly behind a person (1 in front).
+    pub(crate) behind: f64,
+    /// Spring back to the recording (1/s^2).
+    pub(crate) spring: f64,
+    /// Fastest sidestep (m/s) and farthest (m).
+    pub(crate) max_speed_mps: f64,
+    pub(crate) max_offset_m: f64,
+}
+
+impl Default for Reaction {
+    fn default() -> Self {
+        Self {
+            strength_mps2: 2.1,
+            range_m: 0.3,
+            behind: 0.35,
+            spring: 2.0,
+            max_speed_mps: 1.0,
+            max_offset_m: 1.0,
+        }
+    }
+}
+
+/// Where each person is off their recording: (time, offset, its velocity)
+/// over time.
+#[derive(Default)]
+struct Offsets(BTreeMap<i64, Vec<(f64, DVec3, DVec3)>>);
+
+impl Offsets {
+    fn at(&self, id: i64, t: f64) -> (DVec3, DVec3) {
+        self.0
+            .get(&id)
+            .and_then(|h| h.iter().rev().find(|e| e.0 <= t + 1e-9))
+            .map_or((DVec3::ZERO, DVec3::ZERO), |e| (e.1, e.2))
+    }
+
+    /// One step of `dt_s` with the robot at `robot`; returns everyone's
+    /// position.
+    fn step(&mut self, run: &Run, r: &Reaction, robot: DVec3, t: f64, dt_s: f64) -> Vec<DVec3> {
+        let mut out = Vec::new();
+        for (id, track) in &run.people {
+            let Some(rec) = Run::position(track, t) else {
+                continue;
+            };
+            let (mut off, mut vel) = self.at(*id, t - dt_s);
+            let pos = rec + off;
+            let away = (pos - robot).truncate();
+            let d = away.length().max(1e-6);
+            let n = (away / d).extend(0.0);
+            let walking = Run::position(track, t - FRAME_DT_S)
+                .map_or(DVec3::ZERO, |b| rec - b)
+                .truncate()
+                .normalize_or_zero();
+            // Facing the robot: cos = 1; with it behind: -1.
+            let cos = if walking == glam::DVec2::ZERO {
+                1.0
+            } else {
+                walking.dot(-away / d)
+            };
+            let w = r.behind + (1.0 - r.behind) * 0.5 * (1.0 + cos);
+            let push =
+                r.strength_mps2 * ((ROBOT_RADIUS_M + PED_RADIUS_M - d) / r.range_m).exp() * w;
+            let acc = n * push - off * r.spring - vel * 2.0 * r.spring.sqrt();
+            vel += acc * dt_s;
+            vel = vel.clamp_length_max(r.max_speed_mps);
+            off = (off + vel * dt_s).clamp_length_max(r.max_offset_m);
+            self.0.entry(*id).or_default().push((t, off, vel));
+            out.push(rec + off);
+        }
+        out
+    }
+}
+
 /// The robot at one replanning step: where it is, the plan it follows
 /// next, and the forecast it planned on.
 #[derive(Clone, Debug)]
@@ -260,14 +354,39 @@ pub(crate) fn episode(
     start: DVec3,
     goal: DVec3,
 ) -> (bool, bool, f64, f64) {
-    episode_traced(run, map, still, t0, start, goal, &mut Vec::new())
+    episode_traced(run, map, still, None, t0, start, goal, &mut Vec::new())
 }
 
-/// [`episode`], recording each replanning step in `trace`.
+/// [`episode`] with people who step aside ([`Reaction`]).
+pub(crate) fn episode_reactive(
+    run: &Run,
+    map: &Arc<VoxelGrid>,
+    still: bool,
+    reaction: Reaction,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+) -> (bool, bool, f64, f64) {
+    episode_traced(
+        run,
+        map,
+        still,
+        Some(reaction),
+        t0,
+        start,
+        goal,
+        &mut Vec::new(),
+    )
+}
+
+/// [`episode`], people reacting with `reaction` (or as recorded), recording
+/// each replanning step in `trace`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn episode_traced(
     run: &Run,
     map: &Arc<VoxelGrid>,
     still: bool,
+    reaction: Option<Reaction>,
     t0: f64,
     start: DVec3,
     goal: DVec3,
@@ -285,12 +404,17 @@ pub(crate) fn episode_traced(
     };
     let (mut p, mut t) = (start, t0);
     let mut min_clear = f64::INFINITY;
+    let mut offsets = Offsets::default();
     while t < t0 + MAX_EPISODE_S {
         if p.distance(goal) <= 0.4 {
             return (min_clear <= 0.0, true, t - t0, min_clear);
         }
         let forecast = forecaster
-            .forecast(&run.tracks(t, still), t, 6.0)
+            .forecast(
+                &run.tracks_shifted(t, still, |id, tt| offsets.at(id, tt).0),
+                t,
+                6.0,
+            )
             .expect("forecast");
         let problem = NavProblem {
             map: map.clone(),
@@ -323,7 +447,11 @@ pub(crate) fn episode_traced(
         for k in 1..=8 {
             let tt = t + FRAME_DT_S * f64::from(k) / 8.0;
             let q = plan.as_ref().and_then(|tr| tr.position_at(tt)).unwrap_or(p);
-            for person in run.present(tt) {
+            let people = match &reaction {
+                Some(r) => offsets.step(run, r, q, tt, FRAME_DT_S / 8.0),
+                None => run.present(tt),
+            };
+            for person in people {
                 min_clear = min_clear
                     .min(q.truncate().distance(person.truncate()) - ROBOT_RADIUS_M - PED_RADIUS_M);
             }

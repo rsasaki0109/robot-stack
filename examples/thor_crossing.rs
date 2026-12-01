@@ -13,7 +13,11 @@
 //!   between opposite corners of the walked space, through the recorded
 //!   people, replanning every 0.4 s with `SpaceTimeAstar` on a forecast
 //!   from the last 3.2 s of observations, and executing 0.4 s of each plan
-//!   against what the people really did. The people do not react to it.
+//!   against what the people really did. The people do not react to it,
+//!   unless `--react` is given: then each person is pushed aside by a
+//!   social force from the robot and drawn back onto their recording
+//!   (`support/thor.rs`, `Reaction`), and the forecast sees where they
+//!   really went.
 //! - **World models, same planner:**
 //!   - `static`: people where they are now, standing still, as a costmap's
 //!     obstacle layer has them;
@@ -21,7 +25,7 @@
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
-//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run]
+//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react]
 //! ```
 
 use std::collections::BTreeMap;
@@ -31,7 +35,7 @@ use glam::DVec3;
 #[path = "support/thor.rs"]
 mod thor;
 
-use thor::{crossings, episode, free_space, room, Run, CELL_M, RUNS};
+use thor::{crossings, episode, episode_reactive, free_space, room, Reaction, Run, CELL_M, RUNS};
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Tally {
@@ -46,6 +50,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = args.get(1).map_or("data/thor", String::as_str);
     let per_run: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(8);
+    let react = args.iter().any(|a| a == "--react").then(Reaction::default);
+    if let Some(r) = react {
+        println!("people react to the robot: {r:?}");
+    }
     let methods = ["static", "cv"];
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -94,7 +102,21 @@ fn main() {
                                 .skip(w)
                                 .step_by(workers)
                                 .map(|(j, &(_, t0, m, s, g))| {
-                                    (j, episode(run, map, m == "static", t0, s, g))
+                                    (
+                                        j,
+                                        match react {
+                                            Some(r) => episode_reactive(
+                                                run,
+                                                map,
+                                                m == "static",
+                                                r,
+                                                t0,
+                                                s,
+                                                g,
+                                            ),
+                                            None => episode(run, map, m == "static", t0, s, g),
+                                        },
+                                    )
                                 })
                                 .collect::<Vec<_>>()
                         })

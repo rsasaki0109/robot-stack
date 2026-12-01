@@ -146,7 +146,7 @@ fn main() {
     let replay = |still: bool| {
         let mut trace = Vec::new();
         let (collided, reached, time_s, clear) =
-            thor::episode_traced(run, &map, still, t0, start, goal, &mut trace);
+            thor::episode_traced(run, &map, still, None, t0, start, goal, &mut trace);
         println!(
             "{}: collided {collided}, reached {reached} in {time_s:.1} s, min clearance {clear:.2} m",
             if still { "static" } else { "cv" }
