@@ -1,0 +1,89 @@
+Exp_1: room 14.0 x 17.2 m, 638 free cells; crossing points [(-2.6, -3.4), (3.8, 3.8), (2.2, -1.0), (-1.0, 1.8)]
+  Exp_1_run_1: 7 goals from the other runs: [(0.7, -3.1), (2.3, -2.8), (-4.3, -5.4), (2.8, -1.5), (1.0, 1.0), (-0.2, -0.1), (-0.4, 2.8)]
+== Exp_1_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      43.8%   23.1-66.8  %      100%       7.6s          0.39m
+  cv              16       6.2%    1.1-28.3  %      100%       8.8s          0.60m
+  goal            16       6.2%    1.1-28.3  %      100%       9.3s          0.65m
+  Exp_1_run_2: 8 goals from the other runs: [(0.8, -3.0), (-4.6, -5.6), (-0.1, 3.1), (2.5, -2.8), (3.7, 1.5), (0.9, 0.9), (1.3, 3.7), (-0.3, -0.1)]
+== Exp_1_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       7.9s          0.34m
+  cv              16      12.5%    3.5-36.0  %      100%       8.5s          0.38m
+  goal            16      25.0%   10.2-49.5  %      100%      10.1s          0.22m
+  Exp_1_run_3: 7 goals from the other runs: [(0.8, -3.1), (-4.1, -5.6), (-0.3, 3.0), (2.5, -2.8), (3.7, 1.5), (1.0, 1.1), (-0.2, -0.1)]
+== Exp_1_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.2s          0.41m
+  cv              16      12.5%    3.5-36.0  %      100%       8.1s          0.54m
+  goal            16      25.0%   10.2-49.5  %      100%      10.1s          0.35m
+  Exp_1_run_4: 5 goals from the other runs: [(0.8, -3.0), (-4.2, -5.7), (-0.4, 3.0), (2.6, -2.8), (0.0, -0.3)]
+== Exp_1_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.2s          0.55m
+  cv              16       6.2%    1.1-28.3  %      100%       7.5s          0.54m
+  goal            16      12.5%    3.5-36.0  %      100%      10.7s          0.36m
+Exp_2: room 15.2 x 17.6 m, 677 free cells; crossing points [(-3.0, -3.0), (3.8, 3.8), (2.2, -1.4), (-1.4, 1.8)]
+  Exp_2_run_1: 11 goals from the other runs: [(-4.4, -5.4), (1.0, -3.0), (3.4, 3.8), (2.5, -2.8), (2.9, -1.3), (1.6, 1.2), (-0.1, 3.0), (-0.1, -0.6), (-4.3, -1.4), (-2.9, -3.6), (4.9, 7.2)]
+== Exp_2_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      12.5%    3.5-36.0  %      100%       7.5s          0.50m
+  cv              16      18.8%    6.6-43.0  %       94%      11.4s          0.40m
+  goal            16      31.2%   14.2-55.6  %       94%      15.0s          0.30m
+  Exp_2_run_2: 13 goals from the other runs: [(0.9, -3.0), (2.5, -2.7), (-4.5, -5.4), (-2.5, -3.6), (2.5, -3.0), (0.0, 3.2), (-4.3, -1.4), (1.5, 1.1), (3.3, 3.8), (-3.5, -3.8), (4.9, 7.2), (3.0, -1.2), (-0.1, -0.5)]
+== Exp_2_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       8.0s          0.29m
+  cv              16      37.5%   18.5-61.4  %       94%      15.0s          0.33m
+  goal            16      31.2%   14.2-55.6  %       88%      16.4s          0.34m
+  Exp_2_run_3: 13 goals from the other runs: [(1.0, -3.0), (2.5, -2.7), (-4.3, -5.5), (-2.5, -3.6), (2.5, -3.0), (0.0, 3.2), (-4.3, -1.4), (1.5, 1.1), (3.2, 3.7), (-3.3, -3.5), (-0.1, -0.6), (3.0, -1.2), (4.9, 7.2)]
+== Exp_2_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      43.8%   23.1-66.8  %      100%       7.8s          0.47m
+  cv              16      12.5%    3.5-36.0  %       94%      13.5s          0.49m
+  goal            16      25.0%   10.2-49.5  %       94%      15.7s          0.42m
+  Exp_2_run_4: 13 goals from the other runs: [(1.0, -3.0), (2.4, -2.7), (-4.4, -5.5), (-2.6, -3.6), (2.5, -3.0), (0.1, 3.2), (-5.0, -2.5), (-4.3, -1.4), (1.6, 1.1), (3.3, 3.8), (-3.5, -3.8), (-0.1, -0.6), (3.0, -1.2)]
+== Exp_2_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.7s          0.34m
+  cv              16      37.5%   18.5-61.4  %       81%      14.1s          0.26m
+  goal            16      37.5%   18.5-61.4  %       88%      17.7s          0.28m
+  Exp_2_run_5: 10 goals from the other runs: [(1.1, -3.0), (2.3, -2.7), (-4.4, -5.5), (-2.4, -3.6), (2.5, -3.0), (0.1, 3.3), (-4.3, -1.4), (1.6, 1.3), (3.3, 3.8), (-3.5, -3.8)]
+== Exp_2_run_5
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.7s          0.30m
+  cv              16      25.0%   10.2-49.5  %       88%      12.3s          0.23m
+  goal            16      31.2%   14.2-55.6  %       88%      14.2s          0.22m
+Exp_3: room 14.4 x 17.6 m, 706 free cells; crossing points [(-2.6, -3.0), (3.8, 3.8), (2.2, -1.0), (-1.0, 2.2)]
+  Exp_3_run_1: 7 goals from the other runs: [(0.9, -3.1), (4.8, 7.1), (2.5, -2.7), (0.2, -0.1), (1.6, 1.2), (-0.4, 3.2), (-5.1, -2.7)]
+== Exp_3_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.3s          0.21m
+  cv              16      18.8%    6.6-43.0  %       75%      15.4s          0.29m
+  goal            16      18.8%    6.6-43.0  %       75%      15.9s          0.26m
+  Exp_3_run_2: 7 goals from the other runs: [(1.8, -2.8), (2.8, -1.7), (-0.3, 3.1), (0.3, -3.3), (1.6, 1.0), (0.1, -0.2), (-5.0, -2.7)]
+== Exp_3_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.6s          0.27m
+  cv              16       6.2%    1.1-28.3  %       75%      15.8s          0.37m
+  goal            16      18.8%    6.6-43.0  %       75%      17.3s          0.33m
+  Exp_3_run_3: 7 goals from the other runs: [(1.8, -2.8), (2.9, -1.7), (-0.2, 3.1), (0.3, -3.3), (1.6, 1.1), (0.2, 0.0), (-5.0, -2.8)]
+== Exp_3_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.4s          0.14m
+  cv              16       6.2%    1.1-28.3  %       75%      14.8s          0.26m
+  goal            16      12.5%    3.5-36.0  %       75%      15.3s          0.24m
+  Exp_3_run_4: 7 goals from the other runs: [(1.9, -2.8), (0.4, -2.9), (2.8, -1.8), (-0.2, 3.1), (0.3, -3.3), (1.6, 1.0), (0.3, 0.1)]
+== Exp_3_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       7.1s          0.15m
+  cv              16      12.5%    3.5-36.0  %       75%      15.8s          0.28m
+  goal            16      12.5%    3.5-36.0  %       75%      16.5s          0.25m
+== all runs
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static         208      30.3%   24.4-36.8  %      100%       7.5s          0.33m
+  cv             208      16.3%   11.9-22.0  %       88%      12.4s          0.38m
+  goal           208      22.1%   17.0-28.2  %       88%      14.2s          0.32m
+== paired (same crossings): only cv collided 13, only static collided 42, exact McNemar p = 0.0001
+== paired (same crossings): only goal collided 21, only static collided 38, exact McNemar p = 0.0363
+== paired (same crossings): only goal collided 18, only cv collided 6, exact McNemar p = 0.0227

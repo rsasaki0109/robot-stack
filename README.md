@@ -269,6 +269,47 @@ mostly people who would have to step aside faster than 1 m/s or who have
 the robot behind them. The reaction model is a simple one of our own
 choosing, not fitted to how THÖR's participants react to a robot.
 
+### Knowing where people go does not help here (yet)
+
+THÖR's participants walk between a few goals, so a forecaster that knows
+them should do better. `--goal` adds one (`GoalForecaster` in
+`examples/support/thor.rs`): the goals are where people stood still in the
+experiment's *other* runs (5 to 13 per run, leave-one-run-out); each
+walking person heads for each goal along the shortest way through the
+walked space, their velocity turning onto it over 1.5 s, weighted by how
+well their last 3.2 s and their heading fit; a constant-velocity mode
+hedges with 20 %.
+
+Forecast error of walking people, 1 / 2 / 3 s ahead
+([output](results/thor_forecast_error.txt)):
+
+| forecaster | most likely mode | best of modes |
+|---|---:|---:|
+| constant velocity | 0.20 / 0.51 / 0.91 m | 0.20 / 0.51 / 0.91 m |
+| goal-directed | 0.27 / 0.69 / 1.17 m | 0.17 / 0.40 / 0.66 m |
+
+The right future is usually among its modes, but it is often not the
+most likely one, and over 3 s people mostly keep walking the way they
+walk. The crossings agree ([output](results/thor_crossing_16_goal.txt),
+[with people who step aside](results/thor_crossing_16_goal_react.txt)):
+
+| world model | collisions | with people who step aside |
+|---|---:|---:|
+| static (costmap obstacles) | 30.3 % | 20.7 % |
+| constant velocity | 16.3 % | 12.0 % |
+| goal-directed | 22.1 % | 16.3 % |
+
+Paired with constant velocity on the same crossings, only the goal model
+collided in 18 and only constant velocity in 6 (p = 0.023; with people
+who step aside 15 and 6, p = 0.078). It still beats the costmap's
+obstacles (p = 0.036). Spreading the probability over several goals takes
+weight off the straight continuation that is usually right, and the
+planner's risk threshold then lets the robot into the gaps between modes.
+The turning time and the two likelihood weights were looked at on the
+same data (three values each, `GOAL_TAU`, `GOAL_KH`, `GOAL_KAPPA`); none
+made the most likely mode beat constant velocity. Better goal inference
+(or learning it, as `LearnedForecaster` could) is the open question.
+
 ## Versioning
 
 Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`
