@@ -330,7 +330,7 @@ dependencies = [
 [[package]]
 name = "robot_mission"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-mission?rev=278670aa3115d7f012081db72da6cfa6d78115cf#278670aa3115d7f012081db72da6cfa6d78115cf"
+source = "git+https://github.com/rsasaki0109/robot-mission?rev=5fd6558e17ca076e0b35dc4bbb34bf06ae30dbca#5fd6558e17ca076e0b35dc4bbb34bf06ae30dbca"
 dependencies = [
  "glam 0.29.3",
  "robot_foresight",
