@@ -3,6 +3,60 @@
 One entry point to the `robot-*` crates, pinned to versions that are built and
 tested together.
 
+## What a costmap navigator cannot do
+
+Nav2 and other costmap navigators plan between coordinates on one flat map,
+with people as obstacles where they are now. These crates plan in words,
+across floors, in space and time around where people will be, on scanned
+3D ground, all in real places (HM3D scans; Gaussian splats from the
+photographs of Mip-NeRF 360 and Mega-NeRF's rubble site) and, for the
+numbers, with real people (THÖR). Click a GIF for its repository.
+
+<table>
+<tr>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/door_upstairs.gif" width="100%" alt="A Go2 told to go to the bedroom upstairs waits for a person on the stairs, climbs and opens the shut door with its arm"></a></td>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/errand.gif" width="100%" alt="A Go2 fetches a book from upstairs and hands it to the person who asked"></a></td>
+</tr>
+<tr>
+<td><b>"Go to the bedroom upstairs."</b> Words, not coordinates; two floors; waits for a person on the stairs; opens a shut door with its arm.</td>
+<td><b>"Bring me the book from upstairs."</b> An errand: find a book it can carry and reach, pick it up, bring it down, hand it over.</td>
+</tr>
+<tr>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/lift.gif" width="100%" alt="A Go2 calls a lift and rides four floors up"></a></td>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/replan.gif" width="100%" alt="The robot finds the bedroom door shut and replans to another bedroom"></a></td>
+</tr>
+<tr>
+<td><b>"Take the lift to the fifth floor."</b> Lift stops from the scan; lift (33.5 s) or stairs (86 s), whichever is sooner.</td>
+<td><b>When the map is wrong.</b> The door is shut: the same words again, to the next bedroom upstairs. A costmap robot spins at the door.</td>
+</tr>
+<tr>
+<td width="50%"><a href="#benchmark-a-costmaps-obstacles-or-a-forecast-indoors-thör"><img src="docs/media/thor_replay.gif" width="100%" alt="The same real crossing with people as still obstacles and with a forecast"></a></td>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_crawl.gif" width="100%" alt="A Go2 crouching under a table-tennis table while two people play"></a></td>
+</tr>
+<tr>
+<td><b>Measured on real people.</b> THÖR, 208 crossings: costmap obstacles collide in 30 %, a constant-velocity forecast in 16 % (p = 0.0001).</td>
+<td><b>Posture as an axis.</b> 0.44 m under a table, 0.43 m standing: the Go2 crouches; kept standing, as a 2D planner is, it has no way.</td>
+</tr>
+<tr>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_stairs.gif" width="100%" alt="A Go2 backing down a real staircase to make way for a person"></a></td>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_rubble.gif" width="100%" alt="A quadruped walking around a rubble mound"></a></td>
+</tr>
+<tr>
+<td><b>Upstairs, in time.</b> A person is coming down: the Go2 backs off and waits at the foot. Given only where people are now, it is walked into on the stairs.</td>
+<td><b>Terrain.</b> A flat costmap goes straight over a 4 m rubble mound (47° slopes); on the reconstructed ground the robot walks round, never steeper than 18°.</td>
+</tr>
+<tr>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_room.gif" width="100%" alt="A drone crossing a living room over people"></a></td>
+<td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_moved.gif" width="100%" alt="A Go2 with an old map finding a stool gone"></a></td>
+</tr>
+<tr>
+<td><b>Over people, under the ceiling.</b> A drone climbs over two people blocking a real living room; held at 1 m, as a 2D planner is, it waits.</td>
+<td><b>Static, quasi-static, dynamic.</b> A stool seen three days ago is a maybe, not a wall: the Go2 goes to look, finds it gone and goes through. A static map goes round.</td>
+</tr>
+</table>
+
+## Use
+
 ```toml
 [dependencies]
 robot_stack = { git = "https://github.com/rsasaki0109/robot-stack" }
