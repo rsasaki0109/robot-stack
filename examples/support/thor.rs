@@ -3,12 +3,13 @@
 
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::DVec3;
 use robot_stack::foresight::{
-    AgentTrack, ConstantVelocityForecaster, ForecastSet, Forecaster, TimedState,
+    AgentForecast, AgentTrack, ConstantVelocityForecaster, ForecastSet, Forecaster, ForesightError,
+    Provenance, TimedState, TrajectoryMode,
 };
 use robot_stack::navigation::{KinematicLimits, NavProblem, SpaceTimeAstar, VoxelGrid};
 
@@ -392,11 +393,27 @@ pub(crate) fn episode_traced(
     goal: DVec3,
     trace: &mut Vec<Step>,
 ) -> (bool, bool, f64, f64) {
-    let forecaster = ConstantVelocityForecaster {
+    let cv = ConstantVelocityForecaster {
         dt_s: 0.2,
         sigma0_m: 0.05,
         sigma_growth_mps: if still { 0.0 } else { 0.15 },
     };
+    episode_with(run, map, &cv, still, reaction, t0, start, goal, trace)
+}
+
+/// One crossing with any forecaster of the people.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn episode_with(
+    run: &Run,
+    map: &Arc<VoxelGrid>,
+    forecaster: &dyn Forecaster,
+    still: bool,
+    reaction: Option<Reaction>,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+    trace: &mut Vec<Step>,
+) -> (bool, bool, f64, f64) {
     let planner = SpaceTimeAstar {
         max_duration_s: 30.0,
         max_expansions: 60_000,
@@ -495,4 +512,307 @@ pub(crate) fn crossings(
             (i, t0, s, g)
         })
         .collect()
+}
+
+// ---------------------------------------------------------------- goals
+
+fn env_f(key: &str, default: f64) -> f64 {
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
+}
+
+/// Where people go: THÖR's participants walk between a few goals in the
+/// lab. A forecast that knows the goals and the room's free space: each
+/// person heads for each goal along the shortest way through the walked
+/// space, at their own speed, with a probability from how well their last
+/// 3.2 s of walking fits that way; a constant-velocity mode hedges.
+#[derive(Debug, Clone)]
+pub(crate) struct GoalForecaster {
+    /// The goals (m).
+    pub(crate) goals: Vec<DVec3>,
+    /// Per goal: walking distance from each free cell (m).
+    dist: Vec<HashMap<(i64, i64), f64>>,
+    /// Sharpness of the goal likelihood.
+    pub(crate) kappa: f64,
+    /// Weight of the constant-velocity mode.
+    pub(crate) cv_weight: f64,
+    /// Uncertainty growth (m/s).
+    pub(crate) sigma_growth_mps: f64,
+    /// How fast a person's velocity turns onto the way to a goal (s).
+    pub(crate) tau_s: f64,
+    /// Sharpness of the heading-now likelihood.
+    pub(crate) kappa_heading: f64,
+}
+
+fn cell_of(p: DVec3) -> (i64, i64) {
+    ((p.x / CELL_M).floor() as i64, (p.y / CELL_M).floor() as i64)
+}
+
+fn centre_of(c: (i64, i64)) -> DVec3 {
+    DVec3::new(
+        (c.0 as f64 + 0.5) * CELL_M,
+        (c.1 as f64 + 0.5) * CELL_M,
+        0.0,
+    )
+}
+
+impl GoalForecaster {
+    /// Goals learned from `runs` (other runs than the one forecast): where
+    /// people stood still (under 0.15 m/s for 1.2 s or more), merged within
+    /// 1.2 m, kept if at least `min_visits` stops were there; distances
+    /// through `free`.
+    pub(crate) fn learn(runs: &[&Run], free: &HashSet<(i64, i64)>, min_visits: usize) -> Self {
+        let mut stops: Vec<DVec3> = Vec::new();
+        for r in runs {
+            for tr in r.people.values() {
+                let mut still: Vec<DVec3> = Vec::new();
+                for w in tr.windows(2) {
+                    let dt = w[1].0 - w[0].0;
+                    let slow =
+                        dt > 0.0 && dt < 1.5 * FRAME_DT_S && w[0].1.distance(w[1].1) / dt < 0.15;
+                    if slow {
+                        still.push(w[1].1);
+                    } else {
+                        if still.len() >= 3 {
+                            stops.push(still.iter().copied().sum::<DVec3>() / still.len() as f64);
+                        }
+                        still.clear();
+                    }
+                }
+            }
+        }
+        // Greedy clustering.
+        let mut clusters: Vec<(DVec3, usize)> = Vec::new();
+        for s in stops {
+            match clusters.iter_mut().find(|c| c.0.distance(s) < 1.2) {
+                Some(c) => {
+                    c.0 = (c.0 * c.1 as f64 + s) / (c.1 + 1) as f64;
+                    c.1 += 1;
+                }
+                None => clusters.push((s, 1)),
+            }
+        }
+        let goals: Vec<DVec3> = clusters
+            .into_iter()
+            .filter(|c| c.1 >= min_visits)
+            .map(|c| c.0)
+            .collect();
+        let dist = goals.iter().map(|g| walking_distance(free, *g)).collect();
+        Self {
+            goals,
+            dist,
+            kappa: env_f("GOAL_KAPPA", 4.0),
+            cv_weight: env_f("GOAL_CV", 0.2),
+            sigma_growth_mps: 0.1,
+            tau_s: env_f("GOAL_TAU", 1.5),
+            kappa_heading: env_f("GOAL_KH", 3.0),
+        }
+    }
+
+    /// From `p` at velocity `v`, `n` steps of `dt` heading for goal `g`:
+    /// the velocity turns onto the way to it with time constant `tau_s`,
+    /// at `speed`.
+    fn steer(&self, g: usize, p: DVec3, v: DVec3, speed: f64, dt: f64, n: usize) -> Vec<DVec3> {
+        let (mut q, mut v) = (p, v);
+        let mut out = vec![q];
+        for _ in 0..n {
+            let ahead = self.walk(g, q, 0.8) - q;
+            let want = if ahead.truncate().length() > 0.05 {
+                ahead.truncate().normalize().extend(0.0) * speed
+            } else {
+                DVec3::ZERO
+            };
+            v += (want - v) * (dt / self.tau_s).min(1.0);
+            q += v * dt;
+            out.push(q);
+        }
+        out
+    }
+
+    fn d(&self, g: usize, p: DVec3) -> Option<f64> {
+        self.dist[g].get(&cell_of(p)).copied()
+    }
+
+    /// From `p`, `len` metres along the way to goal `g`.
+    fn walk(&self, g: usize, mut p: DVec3, mut len: f64) -> DVec3 {
+        while len > 1e-6 {
+            let Some(here) = self.d(g, p) else {
+                return p;
+            };
+            if here < 0.3 {
+                return p;
+            }
+            let c = cell_of(p);
+            let next = (-1..=1)
+                .flat_map(|dx| (-1..=1).map(move |dy| (c.0 + dx, c.1 + dy)))
+                .filter_map(|n| self.dist[g].get(&n).map(|d| (n, *d)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((n, dn)) = next else {
+                return p;
+            };
+            let target = if dn < 0.3 {
+                self.goals[g]
+            } else {
+                centre_of(n)
+            };
+            let step = (target - p).truncate();
+            let l = step.length();
+            if l < 1e-6 {
+                return p;
+            }
+            let k = l.min(len);
+            p += (step / l * k).extend(0.0);
+            len -= k;
+        }
+        p
+    }
+}
+
+/// Walking distance from every free cell to `goal` (8-connected Dijkstra).
+fn walking_distance(free: &HashSet<(i64, i64)>, goal: DVec3) -> HashMap<(i64, i64), f64> {
+    let start = free.iter().copied().min_by(|a, b| {
+        centre_of(*a)
+            .distance(goal)
+            .total_cmp(&centre_of(*b).distance(goal))
+    });
+    let mut dist: HashMap<(i64, i64), f64> = HashMap::new();
+    let Some(start) = start else {
+        return dist;
+    };
+    let mut heap = std::collections::BinaryHeap::new();
+    dist.insert(start, 0.0);
+    heap.push((std::cmp::Reverse(0u64), start));
+    while let Some((std::cmp::Reverse(dmm), c)) = heap.pop() {
+        let d = dmm as f64 / 1000.0;
+        if d > dist.get(&c).copied().unwrap_or(f64::INFINITY) + 1e-9 {
+            continue;
+        }
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let n = (c.0 + dx, c.1 + dy);
+                if !free.contains(&n) {
+                    continue;
+                }
+                // No corner cutting.
+                if dx != 0
+                    && dy != 0
+                    && !(free.contains(&(c.0 + dx, c.1)) && free.contains(&(c.0, c.1 + dy)))
+                {
+                    continue;
+                }
+                let nd = d + CELL_M
+                    * if dx != 0 && dy != 0 {
+                        std::f64::consts::SQRT_2
+                    } else {
+                        1.0
+                    };
+                if nd + 1e-9 < dist.get(&n).copied().unwrap_or(f64::INFINITY) {
+                    dist.insert(n, nd);
+                    heap.push((std::cmp::Reverse((nd * 1000.0) as u64), n));
+                }
+            }
+        }
+    }
+    dist
+}
+
+impl Forecaster for GoalForecaster {
+    fn provenance(&self) -> Provenance {
+        Provenance::classical("goal_directed")
+    }
+
+    fn forecast(
+        &self,
+        tracks: &[AgentTrack],
+        now_s: f64,
+        horizon_s: f64,
+    ) -> Result<ForecastSet, ForesightError> {
+        let dt = 0.2;
+        let n = (horizon_s / dt).round() as usize;
+        let mut agents = Vec::with_capacity(tracks.len());
+        for track in tracks {
+            let h = &track.history;
+            let (first, last) = (h[0], h[h.len() - 1]);
+            let span = (last.t_s - first.t_s).max(1e-6);
+            let walked: f64 = h
+                .windows(2)
+                .map(|w| w[0].position_m.distance(w[1].position_m))
+                .sum();
+            let speed = (walked / span).clamp(0.0, 1.8);
+            let v = track.velocity_estimate().unwrap_or(DVec3::ZERO);
+            let p = last.position_m;
+            let roll = |f: &dyn Fn(f64) -> DVec3| -> Vec<TimedState> {
+                (0..=n)
+                    .map(|k| {
+                        let tau = dt * k as f64;
+                        TimedState {
+                            t_s: now_s + tau,
+                            position_m: f(tau),
+                            velocity_mps: DVec3::ZERO,
+                        }
+                    })
+                    .collect()
+            };
+            let mut modes = Vec::new();
+            if speed >= 0.3 {
+                // Likelihood of each goal: how much of the way walked over
+                // the history brought them closer along the way to it.
+                let mut w: Vec<(usize, f64)> = (0..self.goals.len())
+                    .filter_map(|g| {
+                        let (d0, d1) = (self.d(g, first.position_m)?, self.d(g, p)?);
+                        if d1 < 1.0 {
+                            return None;
+                        }
+                        let e = ((d0 - d1) / walked.max(1e-6)).clamp(-1.0, 1.0);
+                        let way = (self.walk(g, p, 1.0) - p).truncate().normalize_or_zero();
+                        let cos = v.truncate().normalize_or_zero().dot(way);
+                        Some((
+                            g,
+                            (self.kappa * (e - 1.0) + self.kappa_heading * (cos - 1.0)).exp(),
+                        ))
+                    })
+                    .collect();
+                let total: f64 = w.iter().map(|x| x.1).sum();
+                w.sort_by(|a, b| b.1.total_cmp(&a.1));
+                for (g, wi) in w.into_iter().take(3) {
+                    let prob = (1.0 - self.cv_weight) * wi / total.max(1e-12);
+                    if prob < 0.05 {
+                        continue;
+                    }
+                    let path = self.steer(g, p, v, speed, dt, n);
+                    modes.push(TrajectoryMode {
+                        probability: prob,
+                        states: roll(&|tau| path[((tau / dt).round() as usize).min(n)]),
+                    });
+                }
+            }
+            let cv_p = if modes.is_empty() {
+                1.0
+            } else {
+                self.cv_weight
+            };
+            modes.push(TrajectoryMode {
+                probability: cv_p,
+                states: roll(&|tau| p + v * tau),
+            });
+            agents.push(AgentForecast {
+                agent_id: track.agent_id,
+                radius_m: track.radius_m,
+                half_height_m: 0.0,
+                sigma0_m: 0.05,
+                sigma_growth_mps: self.sigma_growth_mps,
+                modes,
+            });
+        }
+        Ok(ForecastSet {
+            created_at_s: now_s,
+            horizon_s,
+            agents,
+        })
+    }
 }

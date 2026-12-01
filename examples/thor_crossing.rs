@@ -21,11 +21,17 @@
 //! - **World models, same planner:**
 //!   - `static`: people where they are now, standing still, as a costmap's
 //!     obstacle layer has them;
-//!   - `cv`: constant velocity, uncertainty growing with lookahead.
+//!   - `cv`: constant velocity, uncertainty growing with lookahead;
+//!   - `goal` (with `--goal`): goal-directed and map-aware
+//!     (`support/thor.rs`, `GoalForecaster`): goals are where people
+//!     stood still in the experiment's other runs; each person heads for
+//!     each goal along the shortest way through the walked space, weighted
+//!     by how well their last 3.2 s fit it, with a constant-velocity mode
+//!     to hedge.
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
-//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react]
+//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal]
 //! ```
 
 use std::collections::BTreeMap;
@@ -35,7 +41,10 @@ use glam::DVec3;
 #[path = "support/thor.rs"]
 mod thor;
 
-use thor::{crossings, episode, episode_reactive, free_space, room, Reaction, Run, CELL_M, RUNS};
+use thor::{
+    crossings, episode, episode_reactive, episode_with, free_space, room, GoalForecaster, Reaction,
+    Run, CELL_M, RUNS,
+};
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Tally {
@@ -54,7 +63,13 @@ fn main() {
     if let Some(r) = react {
         println!("people react to the robot: {r:?}");
     }
-    let methods = ["static", "cv"];
+    let with_goal = args.iter().any(|a| a == "--goal");
+    let methods: &[&str] = if with_goal {
+        &["static", "cv", "goal"]
+    } else {
+        &["static", "cv"]
+    };
+    let forecast_error = args.iter().any(|a| a == "--forecast-error");
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
         .map(|r| {
@@ -64,6 +79,10 @@ fn main() {
             )
         })
         .collect();
+    if forecast_error {
+        forecast_errors(&runs);
+        return;
+    }
     let mut totals: BTreeMap<&str, Tally> = BTreeMap::new();
     let mut paired: BTreeMap<(&str, usize), BTreeMap<&str, bool>> = BTreeMap::new();
     for exp in ["Exp_1", "Exp_2", "Exp_3"] {
@@ -72,7 +91,8 @@ fn main() {
             .filter(|(n, _)| n.starts_with(exp))
             .map(|(_, r)| r)
             .collect();
-        let (map, corners) = room(&free_space(&of_exp));
+        let free = free_space(&of_exp);
+        let (map, corners) = room(&free);
         println!(
             "{exp}: room {:.1} x {:.1} m, {} free cells; crossing points {:?}",
             map.dims()[0] as f64 * CELL_M,
@@ -87,6 +107,24 @@ fn main() {
                 .collect::<Vec<_>>()
         );
         for (name, run) in runs.iter().filter(|(n, _)| n.starts_with(exp)) {
+            // Goals from the experiment's other runs, not this one.
+            let others: Vec<&Run> = runs
+                .iter()
+                .filter(|(n, _)| n.starts_with(exp) && n != name)
+                .map(|(_, r)| r)
+                .collect();
+            let goals = GoalForecaster::learn(&others, &free, 5);
+            if with_goal {
+                println!(
+                    "  {name}: {} goals from the other runs: {:?}",
+                    goals.goals.len(),
+                    goals
+                        .goals
+                        .iter()
+                        .map(|g| ((g.x * 10.0).round() / 10.0, (g.y * 10.0).round() / 10.0))
+                        .collect::<Vec<_>>()
+                );
+            }
             let jobs: Vec<(usize, f64, &str, DVec3, DVec3)> = crossings(run, &corners, per_run)
                 .into_iter()
                 .flat_map(|(i, t0, s, g)| methods.iter().map(move |m| (i, t0, *m, s, g)))
@@ -95,7 +133,7 @@ fn main() {
             let mut results: Vec<(usize, (bool, bool, f64, f64))> = std::thread::scope(|sc| {
                 let handles: Vec<_> = (0..workers)
                     .map(|w| {
-                        let (jobs, run, map) = (&jobs, run, &map);
+                        let (jobs, run, map, goals) = (&jobs, run, &map, &goals);
                         sc.spawn(move || {
                             jobs.iter()
                                 .enumerate()
@@ -105,6 +143,17 @@ fn main() {
                                     (
                                         j,
                                         match react {
+                                            _ if m == "goal" => episode_with(
+                                                run,
+                                                map,
+                                                goals,
+                                                false,
+                                                react,
+                                                t0,
+                                                s,
+                                                g,
+                                                &mut Vec::new(),
+                                            ),
                                             Some(r) => episode_reactive(
                                                 run,
                                                 map,
@@ -140,22 +189,116 @@ fn main() {
                     tally.min_clearance_m += clear.min(5.0);
                 }
             }
-            print_table(name, &per, &methods);
+            print_table(name, &per, methods);
         }
     }
-    print_table("all runs", &totals, &methods);
-    let (mut only_cv, mut only_static) = (0, 0);
-    for r in paired.values() {
-        match (r.get("cv"), r.get("static")) {
-            (Some(true), Some(false)) => only_cv += 1,
-            (Some(false), Some(true)) => only_static += 1,
-            _ => {}
+    print_table("all runs", &totals, methods);
+    let pairs: &[(&str, &str)] = if with_goal {
+        &[("cv", "static"), ("goal", "static"), ("goal", "cv")]
+    } else {
+        &[("cv", "static")]
+    };
+    for (a, b) in pairs {
+        let (mut only_a, mut only_b) = (0, 0);
+        for r in paired.values() {
+            match (r.get(a), r.get(b)) {
+                (Some(true), Some(false)) => only_a += 1,
+                (Some(false), Some(true)) => only_b += 1,
+                _ => {}
+            }
+        }
+        println!(
+            "== paired (same crossings): only {a} collided {only_a}, only {b} collided {only_b}, exact McNemar p = {:.4}",
+            mcnemar_p(only_a, only_b)
+        );
+    }
+}
+
+/// How far the forecasts are from where people really were, 1, 2 and 3 s
+/// ahead: every person walking (over 0.3 m/s) every 2 s of every run;
+/// goals learned from the experiment's other runs. Most likely mode, and
+/// the best of the modes.
+fn forecast_errors(runs: &[(&str, Run)]) {
+    use robot_stack::foresight::{ConstantVelocityForecaster, Forecaster};
+    let cv = ConstantVelocityForecaster {
+        dt_s: 0.2,
+        sigma0_m: 0.05,
+        sigma_growth_mps: 0.15,
+    };
+    // [model][horizon] -> (sum ml, sum best, n)
+    let mut err = [[(0.0f64, 0.0f64, 0usize); 3]; 2];
+    for exp in ["Exp_1", "Exp_2", "Exp_3"] {
+        let of_exp: Vec<&Run> = runs
+            .iter()
+            .filter(|(n, _)| n.starts_with(exp))
+            .map(|(_, r)| r)
+            .collect();
+        let free = free_space(&of_exp);
+        for (name, run) in runs.iter().filter(|(n, _)| n.starts_with(exp)) {
+            let others: Vec<&Run> = runs
+                .iter()
+                .filter(|(n, _)| n.starts_with(exp) && n != name)
+                .map(|(_, r)| r)
+                .collect();
+            let goal = GoalForecaster::learn(&others, &free, 5);
+            let mut t = 10.0;
+            while t < run.end_s - 4.0 {
+                let tracks = run.tracks(t, false);
+                for (m, f) in [&cv as &dyn Forecaster, &goal].iter().enumerate() {
+                    let fs = f.forecast(&tracks, t, 3.0).expect("forecast");
+                    for (a, tr) in fs.agents.iter().zip(&tracks) {
+                        let h = &tr.history;
+                        let speed = h[0].position_m.distance(h[h.len() - 1].position_m)
+                            / (h[h.len() - 1].t_s - h[0].t_s).max(1e-6);
+                        if speed < 0.3 {
+                            continue;
+                        }
+                        let Some(person) = run.people.get(&(tr.agent_id as i64)) else {
+                            continue;
+                        };
+                        for (k, dt) in [1.0, 2.0, 3.0].iter().enumerate() {
+                            let Some(truth) = Run::position(person, t + dt) else {
+                                continue;
+                            };
+                            let at = |mode: &robot_stack::foresight::TrajectoryMode| {
+                                mode.states
+                                    .iter()
+                                    .min_by(|x, y| {
+                                        (x.t_s - t - dt).abs().total_cmp(&(y.t_s - t - dt).abs())
+                                    })
+                                    .map_or(f64::INFINITY, |st| {
+                                        st.position_m.truncate().distance(truth.truncate())
+                                    })
+                            };
+                            let ml = a
+                                .modes
+                                .iter()
+                                .max_by(|x, y| x.probability.total_cmp(&y.probability))
+                                .map_or(f64::INFINITY, at);
+                            let best = a.modes.iter().map(at).fold(f64::INFINITY, f64::min);
+                            let e = &mut err[m][k];
+                            e.0 += ml;
+                            e.1 += best;
+                            e.2 += 1;
+                        }
+                    }
+                }
+                t += 2.0;
+            }
         }
     }
-    println!(
-        "== paired (same crossings): only cv collided {only_cv}, only static collided {only_static}, exact McNemar p = {:.4}",
-        mcnemar_p(only_cv, only_static)
-    );
+    println!("forecast error of walking people (m): most likely mode / best of modes");
+    for (m, name) in ["cv", "goal"].iter().enumerate() {
+        let cells: Vec<String> = err[m]
+            .iter()
+            .zip([1, 2, 3])
+            .map(|(e, h)| {
+                let n = e.2.max(1) as f64;
+                format!("{h} s: {:.2} / {:.2} (n {})", e.0 / n, e.1 / n, e.2)
+            })
+            .collect();
+        println!("  {name:5} {}", cells.join(", "));
+    }
 }
 
 /// Exact two-sided sign test on discordant pairs (McNemar): `b` crossings
