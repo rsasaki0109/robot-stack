@@ -55,6 +55,7 @@ struct Tally {
     min_clearance_m: f64,
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = args.get(1).map_or("data/thor", String::as_str);
