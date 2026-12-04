@@ -1,0 +1,76 @@
+Exp_1: room 14.0 x 17.2 m, 638 free cells; crossing points [(-2.6, -3.4), (3.8, 3.8), (2.2, -1.0), (-1.0, 1.8)]
+== Exp_1_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      43.8%   23.1-66.8  %      100%       7.6s          0.39m
+  cv              16       6.2%    1.1-28.3  %      100%       8.8s          0.60m
+  floor           16      25.0%   10.2-49.5  %      100%      13.7s          0.46m
+== Exp_1_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       7.9s          0.34m
+  cv              16      12.5%    3.5-36.0  %      100%       8.5s          0.38m
+  floor           16      50.0%   28.0-72.0  %       94%      12.5s          0.19m
+== Exp_1_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.2s          0.41m
+  cv              16      12.5%    3.5-36.0  %      100%       8.1s          0.54m
+  floor           16      50.0%   28.0-72.0  %      100%      12.7s          0.31m
+== Exp_1_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.2s          0.55m
+  cv              16       6.2%    1.1-28.3  %      100%       7.5s          0.54m
+  floor           16      25.0%   10.2-49.5  %       94%      14.9s          0.23m
+Exp_2: room 15.2 x 17.6 m, 677 free cells; crossing points [(-3.0, -3.0), (3.8, 3.8), (2.2, -1.4), (-1.4, 1.8)]
+== Exp_2_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      12.5%    3.5-36.0  %      100%       7.5s          0.50m
+  cv              16      18.8%    6.6-43.0  %       94%      11.4s          0.40m
+  floor           16      37.5%   18.5-61.4  %       88%      18.3s          0.30m
+== Exp_2_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       8.0s          0.29m
+  cv              16      37.5%   18.5-61.4  %       94%      15.0s          0.33m
+  floor           16      43.8%   23.1-66.8  %       75%      20.3s          0.17m
+== Exp_2_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      43.8%   23.1-66.8  %      100%       7.8s          0.47m
+  cv              16      12.5%    3.5-36.0  %       94%      13.5s          0.49m
+  floor           16      37.5%   18.5-61.4  %       81%      18.4s          0.30m
+== Exp_2_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.7s          0.34m
+  cv              16      37.5%   18.5-61.4  %       81%      14.1s          0.26m
+  floor           16      43.8%   23.1-66.8  %       69%      19.3s          0.17m
+== Exp_2_run_5
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.7s          0.30m
+  cv              16      25.0%   10.2-49.5  %       88%      12.3s          0.23m
+  floor           16      43.8%   23.1-66.8  %       88%      18.0s          0.20m
+Exp_3: room 14.4 x 17.6 m, 706 free cells; crossing points [(-2.6, -3.0), (3.8, 3.8), (2.2, -1.0), (-1.0, 2.2)]
+== Exp_3_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.3s          0.21m
+  cv              16      18.8%    6.6-43.0  %       75%      15.4s          0.29m
+  floor           16      18.8%    6.6-43.0  %       75%      17.1s          0.26m
+== Exp_3_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.6s          0.27m
+  cv              16       6.2%    1.1-28.3  %       75%      15.8s          0.37m
+  floor           16      18.8%    6.6-43.0  %       75%      17.6s          0.31m
+== Exp_3_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.4s          0.14m
+  cv              16       6.2%    1.1-28.3  %       75%      14.8s          0.26m
+  floor           16      12.5%    3.5-36.0  %       75%      15.8s          0.25m
+== Exp_3_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       7.1s          0.15m
+  cv              16      12.5%    3.5-36.0  %       75%      15.8s          0.28m
+  floor           16      12.5%    3.5-36.0  %       75%      17.6s          0.29m
+== all runs
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static         208      30.3%   24.4-36.8  %      100%       7.5s          0.33m
+  cv             208      16.3%   11.9-22.0  %       88%      12.4s          0.38m
+  floor          208      32.2%   26.2-38.8  %       84%      16.6s          0.27m
+== paired (same crossings): only cv collided 13, only static collided 42, exact McNemar p = 0.0001
+== paired (same crossings): only floor collided 37, only static collided 33, exact McNemar p = 0.7202
+== paired (same crossings): only floor collided 36, only cv collided 3, exact McNemar p = 0.0000
