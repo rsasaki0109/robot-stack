@@ -293,7 +293,7 @@ Forecast error of walking people, 1 / 2 / 3 s ahead
 |---|---:|---:|
 | constant velocity | 0.20 / 0.51 / 0.91 m | 0.20 / 0.51 / 0.91 m |
 | goal-directed | 0.27 / 0.69 / 1.17 m | 0.17 / 0.40 / 0.66 m |
-| floor plan (`--floor`) | 0.26 / 0.60 / 1.01 m | 0.18 / 0.46 / 0.77 m |
+| floor plan (`--floor`) | 0.20 / 0.50 / 0.88 m | 0.18 / 0.45 / 0.77 m |
 
 The right future is usually among its modes, but it is often not the
 most likely one, and over 3 s people mostly keep walking the way they
@@ -317,29 +317,53 @@ same data (three values each, `GOAL_TAU`, `GOAL_KH`, `GOAL_KAPPA`); none
 made the most likely mode beat constant velocity. Better goal inference
 (or learning it, as `LearnedForecaster` could) is the open question.
 
+### No safe plan: take the least risky one
+
+Many of the forecast's collisions above, and its slow and unfinished
+crossings, come from the planner finding no plan under the risk threshold:
+the robot then stands where it is, and people who do not see it walk into
+it. `THOR_LEAST_RISK=50` gives `SpaceTimeAstar` a fallback
+(`fallback_risk_weight_s`): with no safe plan, the least risky one, each
+second at a collision probability `r` above the threshold costing 50 r s
+more ([output](results/thor_crossing_16_least_risk.txt),
+[with people who step aside](results/thor_crossing_16_least_risk_react.txt)):
+
+| world model | collisions (95 % CI) | reached goal | mean time | with people who step aside |
+|---|---:|---:|---:|---:|
+| static (costmap obstacles) | 29.3 % (23.6-35.8) | 100 % | 7.6 s | 21.2 % |
+| **constant velocity forecast** | **5.3 % (3.0-9.2)** | 100 % | 7.6 s | **4.8 %** |
+| floor plan forecast | 8.2 % (5.2-12.7) | 100 % | 7.6 s | 6.7 % |
+
+**On the same crossings, only the forecast collided in 1 and only the
+costmap's obstacles in 51 (p < 0.0001; with people who step aside 1 and
+35)**: a fifth of the collisions, every crossing finished, in the same
+time. The costmap's still people gain nothing from the fallback; it only
+helps a planner that can see where people are going.
+
 ### The floor-plan forecast does not help here either
 
 `--floor` uses `robot_navigation::FloorPlanForecaster`, which sends each
 walking person along up to three shortest ways through the free cells
 (here, the walked space of the run's other people), straightened by line
-of sight. In the house of `robot-mission` it cuts the 3 s error from 2.0 m
+of sight, and keeps the straight way, weighted by how open the floor is
+ahead. In the house of `robot-mission` it cuts the 3 s error from 2.0 m
 to 1.1 m and the collisions with it ([mission_crowd](https://github.com/rsasaki0109/robot-mission#a-forecast-that-follows-the-floor-plan)).
-THÖR's lab is open, so its walked space is ragged and adds little to the
-heading, and the spread over modes costs the planner the same way as the
-goals do ([output](results/thor_crossing_16_floor.txt),
+Here its most likely way is about as good as constant velocity (table
+above), but the spread over ways leaves the planner with no safe plan
+more often. Without the fallback ([output](results/thor_crossing_16_floor.txt),
 [with people who step aside](results/thor_crossing_16_floor_react.txt)):
 
 | world model | collisions | reached | mean time | with people who step aside |
 |---|---:|---:|---:|---:|
 | static (costmap obstacles) | 30.3 % | 100 % | 7.5 s | 20.7 % |
 | constant velocity | 16.3 % | 88 % | 12.4 s | 12.0 % |
-| floor plan | 32.2 % | 84 % | 16.6 s | 21.2 % |
+| floor plan | 26.9 % | 84 % | 15.4 s | 17.8 % |
 
-Paired with constant velocity, only the floor plan collided in 36
-crossings and only constant velocity in 3 (p < 0.0001; with people who
-step aside 23 and 4, p = 0.0003); against the costmap's obstacles it is
-no better (p = 0.72). A floor plan helps where walls decide the way, not
-in an open room.
+Only the floor plan collided in 25 crossings and only constant velocity
+in 3 (p < 0.0001). With the fallback the gap closes to 6 against 0
+(p = 0.031; with people who step aside 4 against 0, p = 0.125). THÖR's
+lab is open and its walked space ragged, so walls seldom decide the way:
+a floor plan helps where they do (the house), not in an open room.
 
 ## Montage GIFs
 
