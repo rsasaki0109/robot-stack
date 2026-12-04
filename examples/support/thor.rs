@@ -550,6 +550,32 @@ fn cell_of(p: DVec3) -> (i64, i64) {
     ((p.x / CELL_M).floor() as i64, (p.y / CELL_M).floor() as i64)
 }
 
+/// The walked space as a floor plan for
+/// [`robot_stack::navigation::FloorPlanForecaster`].
+pub(crate) fn floor_plan(free: &HashSet<(i64, i64)>) -> robot_stack::navigation::FloorGrid {
+    let (x0, x1) = (
+        free.iter().map(|c| c.0).min().unwrap_or(0),
+        free.iter().map(|c| c.0).max().unwrap_or(0),
+    );
+    let (y0, y1) = (
+        free.iter().map(|c| c.1).min().unwrap_or(0),
+        free.iter().map(|c| c.1).max().unwrap_or(0),
+    );
+    let (nx, ny) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
+    let cells = (0..nx * ny)
+        .map(|i| free.contains(&(x0 + (i % nx) as i64, y0 + (i / nx) as i64)))
+        .collect();
+    robot_stack::navigation::FloorGrid::new(
+        centre_of((x0, y0)).truncate(),
+        CELL_M,
+        nx,
+        ny,
+        cells,
+        0.0,
+    )
+    .expect("floor plan")
+}
+
 fn centre_of(c: (i64, i64)) -> DVec3 {
     DVec3::new(
         (c.0 as f64 + 0.5) * CELL_M,

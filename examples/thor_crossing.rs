@@ -27,11 +27,16 @@
 //!     stood still in the experiment's other runs; each person heads for
 //!     each goal along the shortest way through the walked space, weighted
 //!     by how well their last 3.2 s fit it, with a constant-velocity mode
-//!     to hedge.
+//!     to hedge;
+//!   - `floor` (with `--floor`): along the floor plan
+//!     (`robot_navigation::FloorPlanForecaster`): each walking person
+//!     keeps walking at their speed along shortest ways through the space
+//!     walked in the experiment's other runs, up to three ways that start
+//!     out the way they head; someone standing stays.
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
-//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal]
+//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor]
 //! ```
 
 use std::collections::BTreeMap;
@@ -41,9 +46,10 @@ use glam::DVec3;
 #[path = "support/thor.rs"]
 mod thor;
 
+use robot_stack::navigation::FloorPlanForecaster;
 use thor::{
-    crossings, episode, episode_reactive, episode_with, free_space, room, GoalForecaster, Reaction,
-    Run, CELL_M, RUNS,
+    crossings, episode, episode_reactive, episode_with, floor_plan, free_space, room,
+    GoalForecaster, Reaction, Run, CELL_M, RUNS,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -65,11 +71,15 @@ fn main() {
         println!("people react to the robot: {r:?}");
     }
     let with_goal = args.iter().any(|a| a == "--goal");
-    let methods: &[&str] = if with_goal {
-        &["static", "cv", "goal"]
-    } else {
-        &["static", "cv"]
-    };
+    let with_floor = args.iter().any(|a| a == "--floor");
+    let mut methods: Vec<&str> = vec!["static", "cv"];
+    if with_goal {
+        methods.push("goal");
+    }
+    if with_floor {
+        methods.push("floor");
+    }
+    let methods = methods.as_slice();
     let forecast_error = args.iter().any(|a| a == "--forecast-error");
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -115,6 +125,7 @@ fn main() {
                 .map(|(_, r)| r)
                 .collect();
             let goals = GoalForecaster::learn(&others, &free, 5);
+            let floor = FloorPlanForecaster::new(vec![floor_plan(&free_space(&others))]);
             if with_goal {
                 println!(
                     "  {name}: {} goals from the other runs: {:?}",
@@ -134,7 +145,7 @@ fn main() {
             let mut results: Vec<(usize, (bool, bool, f64, f64))> = std::thread::scope(|sc| {
                 let handles: Vec<_> = (0..workers)
                     .map(|w| {
-                        let (jobs, run, map, goals) = (&jobs, run, &map, &goals);
+                        let (jobs, run, map, goals, floor) = (&jobs, run, &map, &goals, &floor);
                         sc.spawn(move || {
                             jobs.iter()
                                 .enumerate()
@@ -144,6 +155,17 @@ fn main() {
                                     (
                                         j,
                                         match react {
+                                            _ if m == "floor" => episode_with(
+                                                run,
+                                                map,
+                                                floor,
+                                                false,
+                                                react,
+                                                t0,
+                                                s,
+                                                g,
+                                                &mut Vec::new(),
+                                            ),
                                             _ if m == "goal" => episode_with(
                                                 run,
                                                 map,
@@ -194,12 +216,14 @@ fn main() {
         }
     }
     print_table("all runs", &totals, methods);
-    let pairs: &[(&str, &str)] = if with_goal {
-        &[("cv", "static"), ("goal", "static"), ("goal", "cv")]
-    } else {
-        &[("cv", "static")]
-    };
-    for (a, b) in pairs {
+    let mut pairs: Vec<(&str, &str)> = vec![("cv", "static")];
+    if with_goal {
+        pairs.extend([("goal", "static"), ("goal", "cv")]);
+    }
+    if with_floor {
+        pairs.extend([("floor", "static"), ("floor", "cv")]);
+    }
+    for (a, b) in &pairs {
         let (mut only_a, mut only_b) = (0, 0);
         for r in paired.values() {
             match (r.get(a), r.get(b)) {
@@ -227,7 +251,7 @@ fn forecast_errors(runs: &[(&str, Run)]) {
         sigma_growth_mps: 0.15,
     };
     // [model][horizon] -> (sum ml, sum best, n)
-    let mut err = [[(0.0f64, 0.0f64, 0usize); 3]; 2];
+    let mut err = [[(0.0f64, 0.0f64, 0usize); 3]; 3];
     for exp in ["Exp_1", "Exp_2", "Exp_3"] {
         let of_exp: Vec<&Run> = runs
             .iter()
@@ -242,10 +266,11 @@ fn forecast_errors(runs: &[(&str, Run)]) {
                 .map(|(_, r)| r)
                 .collect();
             let goal = GoalForecaster::learn(&others, &free, 5);
+            let floor = FloorPlanForecaster::new(vec![floor_plan(&free_space(&others))]);
             let mut t = 10.0;
             while t < run.end_s - 4.0 {
                 let tracks = run.tracks(t, false);
-                for (m, f) in [&cv as &dyn Forecaster, &goal].iter().enumerate() {
+                for (m, f) in [&cv as &dyn Forecaster, &goal, &floor].iter().enumerate() {
                     let fs = f.forecast(&tracks, t, 3.0).expect("forecast");
                     for (a, tr) in fs.agents.iter().zip(&tracks) {
                         let h = &tr.history;
@@ -289,7 +314,7 @@ fn forecast_errors(runs: &[(&str, Run)]) {
         }
     }
     println!("forecast error of walking people (m): most likely mode / best of modes");
-    for (m, name) in ["cv", "goal"].iter().enumerate() {
+    for (m, name) in ["cv", "goal", "floor"].iter().enumerate() {
         let cells: Vec<String> = err[m]
             .iter()
             .zip([1, 2, 3])
