@@ -34,6 +34,10 @@
 //!     walked in the experiment's other runs, up to three ways that start
 //!     out the way they head; someone standing stays.
 //!
+//! - **Planner:** with no plan under the risk threshold, the least risky
+//!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
+//!   turns that off and the robot stands where it is.
+//!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
 //! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor]

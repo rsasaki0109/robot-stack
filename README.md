@@ -224,7 +224,11 @@ the runs and reduces each helmet to a 2D track at 2.5 Hz).
   along the walked space and one across it, both ways. A robot (0.25 m
   radius, 1 m/s) replans every 0.4 s with `SpaceTimeAstar` and executes
   0.4 s against what people really did; a collision is any moment closer
-  than 0.5 m. People do not react to the robot.
+  than 0.5 m. People do not react to the robot. With no plan under the
+  risk threshold, the planner returns the least risky one
+  (`fallback_risk_weight_s`, 50 s per unit of probability above it per
+  second) instead of none, which would leave the robot standing in the
+  crowd.
 - **World models, same planner:** `static` (everyone where they are now,
   standing still: a costmap's obstacle layer) and `cv` (constant velocity,
   uncertainty growing 0.15 m/s).
@@ -235,24 +239,22 @@ One of the crossings (`examples/thor_replay.rs`, Exp 1 run 3, crossing
 7), the same planner on both sides. Left, people as a costmap has them:
 the robot heads straight for the goal and a group walks into its path
 (closer than 0.5 m at 3.4 s; 0.38 m of overlap). Right, the same people
-forecast 3 s ahead: it swings behind the group and arrives in the same
-4.8 s, never closer than 0.39 m of clearance. Run without arguments, the
-example lists every crossing where only the costmap model collided and the
-forecast one arrived: 37 of the 42 where only the costmap collided (in the
-other 5 the forecast robot did not arrive within 40 s).
+forecast 3 s ahead: it swings behind the group and arrives in 4.8 s, never
+closer than 0.39 m of clearance. Run without arguments, the example lists
+every crossing where only the costmap model collided and the forecast one
+arrived: all 51.
 
-208 crossings per model ([full output](results/thor_crossing_16.txt)):
+208 crossings per model ([full output](results/thor_crossing_16_least_risk.txt)):
 
 | world model | collisions (95 % CI) | reached goal | mean time | mean min clearance |
 |---|---:|---:|---:|---:|
-| static (costmap obstacles) | 30.3 % (24.4-36.8) | 100 % | 7.5 s | 0.33 m |
-| constant velocity forecast | 16.3 % (11.9-22.0) | 88 % | 12.4 s | 0.38 m |
+| static (costmap obstacles) | 29.3 % (23.6-35.8) | 100 % | 7.6 s | 0.33 m |
+| **constant velocity forecast** | **5.3 % (3.0-9.2)** | 100 % | 7.6 s | 0.44 m |
 
-Paired on the same crossings, only the forecast collided in 13, only the
-static map in 42 (exact McNemar p = 0.0001). Planning on where people will
-be halves collisions in a real indoor crowd; the price is caution: crossings
-take 5 s longer on average, and 12 % do not finish in 40 s (the robot waits
-for gaps that do not come in the narrow parts of the lab).
+**Paired on the same crossings, only the forecast collided in 1, only the
+static map in 51 (exact McNemar p < 0.0001).** Planning on where people
+will be cuts collisions in a real indoor crowd to a fifth, and every
+crossing still finishes, in the same time.
 
 ### When people step aside
 
@@ -261,16 +263,16 @@ pushed away from it by a social force (Helbing and Molnár 1995: 2.1 m/s²
 at contact, 0.3 m range, a third as strong for a robot behind them) and
 pulled back onto their recording by a critically damped spring (at most
 1 m off it, 1 m/s sideways); the forecast sees where they really went.
-Same 208 crossings ([full output](results/thor_crossing_16_react.txt)):
+Same 208 crossings ([full output](results/thor_crossing_16_least_risk_react.txt)):
 
 | world model | collisions (95 % CI) | reached goal | mean time | mean min clearance |
 |---|---:|---:|---:|---:|
-| static (costmap obstacles) | 20.7 % (15.7-26.7) | 100 % | 7.4 s | 0.39 m |
-| constant velocity forecast | 12.0 % (8.3-17.1) | 88 % | 12.3 s | 0.43 m |
+| static (costmap obstacles) | 21.2 % (16.2-27.2) | 100 % | 7.4 s | 0.39 m |
+| constant velocity forecast | 4.8 % (2.6-8.6) | 100 % | 7.6 s | 0.46 m |
 
-Paired: only the forecast collided in 11, only the static map in 29 (exact
-McNemar p = 0.0064). People making room cut collisions by about a third
-for both, and the forecast still has about 40 % fewer. What is left is
+Paired: only the forecast collided in 1, only the static map in 35 (exact
+McNemar p < 0.0001). People making room cut the costmap's collisions by
+about a third; the forecast's were already few. What is left is
 mostly people who would have to step aside faster than 1 m/s or who have
 the robot behind them. The reaction model is a simple one of our own
 choosing, not fitted to how THÖR's participants react to a robot.
@@ -297,7 +299,8 @@ Forecast error of walking people, 1 / 2 / 3 s ahead
 
 The right future is usually among its modes, but it is often not the
 most likely one, and over 3 s people mostly keep walking the way they
-walk. The crossings agree ([output](results/thor_crossing_16_goal.txt),
+walk. The crossings agree (without the fallback, see below;
+[output](results/thor_crossing_16_goal.txt),
 [with people who step aside](results/thor_crossing_16_goal_react.txt)):
 
 | world model | collisions | with people who step aside |
@@ -317,28 +320,24 @@ same data (three values each, `GOAL_TAU`, `GOAL_KH`, `GOAL_KAPPA`); none
 made the most likely mode beat constant velocity. Better goal inference
 (or learning it, as `LearnedForecaster` could) is the open question.
 
-### No safe plan: take the least risky one
+### Without the fallback
 
-Many of the forecast's collisions above, and its slow and unfinished
-crossings, come from the planner finding no plan under the risk threshold:
-the robot then stands where it is, and people who do not see it walk into
-it. `THOR_LEAST_RISK=50` gives `SpaceTimeAstar` a fallback
-(`fallback_risk_weight_s`): with no safe plan, the least risky one, each
-second at a collision probability `r` above the threshold costing 50 r s
-more ([output](results/thor_crossing_16_least_risk.txt),
-[with people who step aside](results/thor_crossing_16_least_risk_react.txt)):
+`THOR_LEAST_RISK=0` turns the least-risk plan off: with no safe plan the
+robot stands where it is, and people who do not see it walk into it
+([output](results/thor_crossing_16.txt),
+[with people who step aside](results/thor_crossing_16_react.txt)):
 
 | world model | collisions (95 % CI) | reached goal | mean time | with people who step aside |
 |---|---:|---:|---:|---:|
-| static (costmap obstacles) | 29.3 % (23.6-35.8) | 100 % | 7.6 s | 21.2 % |
-| **constant velocity forecast** | **5.3 % (3.0-9.2)** | 100 % | 7.6 s | **4.8 %** |
-| floor plan forecast | 8.2 % (5.2-12.7) | 100 % | 7.6 s | 6.7 % |
+| static (costmap obstacles) | 30.3 % (24.4-36.8) | 100 % | 7.5 s | 20.7 % |
+| constant velocity forecast | 16.3 % (11.9-22.0) | 88 % | 12.4 s | 12.0 % |
 
-**On the same crossings, only the forecast collided in 1 and only the
-costmap's obstacles in 51 (p < 0.0001; with people who step aside 1 and
-35)**: a fifth of the collisions, every crossing finished, in the same
-time. The costmap's still people gain nothing from the fallback; it only
-helps a planner that can see where people are going.
+The forecast still halves the collisions (only it 13, only the static map
+42, p = 0.0001), but it often finds no safe plan: crossings take 5 s
+longer, 12 % do not finish in 40 s, and most of its collisions happen
+while it stands. The costmap's still people gain nothing from the
+fallback; it only helps a planner that can see where people are going.
+The goal-directed forecast above was measured this way.
 
 ### The floor-plan forecast does not help here either
 
