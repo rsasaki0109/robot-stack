@@ -576,6 +576,16 @@ pub(crate) fn floor_plan(free: &HashSet<(i64, i64)>) -> robot_stack::navigation:
     .expect("floor plan")
 }
 
+/// The floor-plan forecaster on the walked space `free`; the weight of
+/// its straight way from `FLOOR_STRAIGHT` (default the library's).
+pub(crate) fn floor_forecaster(
+    free: &HashSet<(i64, i64)>,
+) -> robot_stack::navigation::FloorPlanForecaster {
+    let mut f = robot_stack::navigation::FloorPlanForecaster::new(vec![floor_plan(free)]);
+    f.straight_weight = env_f("FLOOR_STRAIGHT", f.straight_weight);
+    f
+}
+
 fn centre_of(c: (i64, i64)) -> DVec3 {
     DVec3::new(
         (c.0 as f64 + 0.5) * CELL_M,

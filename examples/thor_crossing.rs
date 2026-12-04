@@ -46,9 +46,8 @@ use glam::DVec3;
 #[path = "support/thor.rs"]
 mod thor;
 
-use robot_stack::navigation::FloorPlanForecaster;
 use thor::{
-    crossings, episode, episode_reactive, episode_with, floor_plan, free_space, room,
+    crossings, episode, episode_reactive, episode_with, floor_forecaster, free_space, room,
     GoalForecaster, Reaction, Run, CELL_M, RUNS,
 };
 
@@ -125,7 +124,7 @@ fn main() {
                 .map(|(_, r)| r)
                 .collect();
             let goals = GoalForecaster::learn(&others, &free, 5);
-            let floor = FloorPlanForecaster::new(vec![floor_plan(&free_space(&others))]);
+            let floor = floor_forecaster(&free_space(&others));
             if with_goal {
                 println!(
                     "  {name}: {} goals from the other runs: {:?}",
@@ -266,7 +265,7 @@ fn forecast_errors(runs: &[(&str, Run)]) {
                 .map(|(_, r)| r)
                 .collect();
             let goal = GoalForecaster::learn(&others, &free, 5);
-            let floor = FloorPlanForecaster::new(vec![floor_plan(&free_space(&others))]);
+            let floor = floor_forecaster(&free_space(&others));
             let mut t = 10.0;
             while t < run.end_s - 4.0 {
                 let tracks = run.tracks(t, false);
