@@ -47,6 +47,9 @@ perception = ["dep:factor-tracker-core", "dep:factor-tracker-engine"]
 full = ["navigation", "mission", "manipulation", "locomotion", "planning", "control", "localization", "perception"]
 
 [[example]]
+name = "gif_montage"
+
+[[example]]
 name = "crowd_crossing"
 required-features = ["navigation"]
 

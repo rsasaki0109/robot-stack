@@ -310,6 +310,24 @@ same data (three values each, `GOAL_TAU`, `GOAL_KH`, `GOAL_KAPPA`); none
 made the most likely mode beat constant velocity. Better goal inference
 (or learning it, as `LearnedForecaster` could) is the open question.
 
+## Montage GIFs
+
+`examples/gif_montage.rs` puts GIFs side by side in one, in step, with a
+label over each and an optional title: to show the same run planned three
+ways, or several demos at once. Tiles that end first hold their last
+frame (or `--loop`); each frame stores only what changed, so the montage
+is about half the size of its inputs together.
+
+```bash
+cargo run --release --example gif_montage -- montage.gif \
+    errand.gif=ERRAND errand_person.gif="ERRAND, PERSON ON STAIRS" \
+    lift.gif=LIFT replan.gif=REPLAN --cols 2 --width 360 --title ROBOT-MISSION
+```
+
+Options: `--cols N`, `--width PX` (each tile), `--fps F` (default: the
+inputs' own), `--title TEXT`, `--loop`, `--hold S` (at the end). Labels
+are 5x7 capitals, digits and `.+-:/=*,()`.
+
 ## Versioning
 
 Components are pinned by commit (`rev`) in `Cargo.toml`; `robo-planning`
