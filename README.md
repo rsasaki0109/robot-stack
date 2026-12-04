@@ -14,6 +14,12 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 
 <table>
 <tr>
+<td colspan="2"><a href="https://github.com/rsasaki0109/robot-mission#planning-once-or-replanning-among-people"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/mission_crowd.gif" width="100%" alt="The same mission planned once, replanned every second, and with people as still obstacles"></a></td>
+</tr>
+<tr>
+<td colspan="2"><b>Replanning on a forecast, not on where people stand.</b> "Go to the kitchen" with people walking about: planned once (left) or replanned with people as still obstacles, as a costmap has them (right), the Go2 walks into someone; replanned every second on a forecast along the floor plan (middle), it goes round. Over 60 such missions: 19 hit someone, against 29 and 30 (p &lt; 0.01).</td>
+</tr>
+<tr>
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/door_upstairs.gif" width="100%" alt="A Go2 told to go to the bedroom upstairs waits for a person on the stairs, climbs and opens the shut door with its arm"></a></td>
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/errand.gif" width="100%" alt="A Go2 fetches a book from upstairs and hands it to the person who asked"></a></td>
 </tr>
