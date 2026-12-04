@@ -417,6 +417,9 @@ pub(crate) fn episode_with(
     let planner = SpaceTimeAstar {
         max_duration_s: 30.0,
         max_expansions: 60_000,
+        // THOR_LEAST_RISK > 0: with no safe plan, the least risky one
+        // (see `SpaceTimeAstar::fallback_risk_weight_s`), not standing still.
+        fallback_risk_weight_s: env_f("THOR_LEAST_RISK", 0.0),
         ..SpaceTimeAstar::default()
     };
     let (mut p, mut t) = (start, t0);
