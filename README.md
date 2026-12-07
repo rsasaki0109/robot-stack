@@ -40,7 +40,7 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_crawl.gif" width="100%" alt="A Go2 crouching under a table-tennis table while two people play"></a></td>
 </tr>
 <tr>
-<td><b>Measured on real people.</b> THÖR, 208 crossings: a Nav2-style navigator (costmap, A*, DWA) collides in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001), in the same time.</td>
+<td><b>Measured on real people.</b> THÖR, 208 crossings: real Nav2 (ROS 2 Jazzy) collides in 31 % with DWB and 49 % with MPPI, a Nav2-style navigator in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001), in the same time.</td>
 <td><b>Posture as an axis.</b> 0.44 m under a table, 0.43 m standing: the Go2 crouches; kept standing, as a 2D planner is, it has no way.</td>
 </tr>
 <tr>
@@ -331,6 +331,43 @@ same crossings, without people stepping aside):
 (`NAV2_INFLATION`, `NAV2_CLEARANCE`, `NAV2_SPEED`.) It is a reimplementation
 of Nav2's structure with our own planners, not Nav2 itself, and its base
 turns where ours does not; but no setting comes near the forecast.
+
+### Real Nav2 (ROS 2 Jazzy)
+
+The same 208 crossings through Nav2 itself: `thor_crossing --export`
+writes them (walls, start, goal, people every 0.1 s) and
+`scripts/nav2_thor.py` drives `nav2_bringup`'s `navigation_launch.py`
+through them. A small simulator owns the clock and plays the recorded
+people. It publishes the map, odometry and TF, and a 360-beam laser scan
+ray-cast against the walls and people. It drives a differential-drive base
+from Nav2's `cmd_vel` (after the velocity smoother and collision monitor)
+and sends each crossing as a `NavigateToPose` goal. Nav2's parameters are
+its bringup defaults (`scripts/nav2_thor_params.py`), set to our robot:
+0.25 m radius, 1 m/s, 2.5 m/s² (DWB's critics are those of Nav2's
+multi-robot example). Localization is perfect: no AMCL. Collisions are
+scored as above, against the recorded people
+([output](results/thor_crossing_16_nav2_real.txt),
+[MPPI](results/thor_crossing_16_nav2_real_mppi.jsonl),
+[DWB](results/thor_crossing_16_nav2_real_dwb.jsonl),
+[ours](results/thor_crossing_16_outcomes.jsonl)):
+
+| navigator | collisions (95 % CI) | reached goal | mean time | mean min clearance |
+|---|---:|---:|---:|---:|
+| Nav2, MPPI controller | 49.0 % (42.3-55.8) | 98 % | 17.7 s | 0.13 m |
+| Nav2, DWB controller | 31.2 % (25.3-37.8) | 97 % | 10.3 s | 0.30 m |
+| Nav2-style (above) | 41.3 % (34.9-48.1) | 100 % | 8.7 s | 0.29 m |
+| static (costmap obstacles, our planner) | 29.3 % (23.6-35.8) | 100 % | 7.6 s | 0.33 m |
+| **space-time planner on a constant velocity forecast** | **5.3 % (3.0-9.2)** | 100 % | 7.6 s | 0.44 m |
+
+**On the same crossings, only Nav2 with DWB collided in 54 and only the
+forecast one in 0 (p < 0.0001); with MPPI, 91 and 0.** Real Nav2 does no
+better than our Nav2-style reimplementation or our planner on a costmap's
+view (DWB against `static`: 25 and 21, p = 0.66). Its costmap and
+controllers see people as they are now, so it fails the same way.
+`scripts/nav2_compare.py` pairs the runs. Caveats: one parameter set per
+controller and no tuning; MPPI at the bringup defaults is slow here
+(17.7 s against 10.3 s for DWB, the robot stood still 0.5 s per crossing on
+average), and neither moved through the crowd as fast as ours.
 
 ### Knowing where people go does not help here (yet)
 
