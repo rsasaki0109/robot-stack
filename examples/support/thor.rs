@@ -566,7 +566,7 @@ pub(crate) fn episode_nav2_traced(
 }
 
 /// People standing where they are, as a forecast (for drawing).
-fn still_people(people: &[DVec3], t: f64) -> ForecastSet {
+pub(crate) fn still_people(people: &[DVec3], t: f64) -> ForecastSet {
     ForecastSet {
         created_at_s: t,
         horizon_s: 0.0,

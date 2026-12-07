@@ -21,6 +21,11 @@
 //!     data/thor thor.gif Exp_1_run_3 7
 //! # the Nav2-style navigator (costmap, A*, DWA) on the left instead:
 //! cargo run --release --example thor_replay --features navigation -- data/thor --nav2
+//! # real Nav2 runs traced by scripts/nav2_thor.py (NAV2_TRACE_DIR), one
+//! # panel each, then the forecast:
+//! cargo run --release --example thor_replay --features navigation -- \
+//!     data/thor nav2.gif Exp_3_run_3 3 --real dwb=trace_dwb/Exp_3_run_3_3.json \
+//!     --real mppi=trace_mppi/Exp_3_run_3_3.json
 //! ```
 
 #[path = "support/nav2.rs"]
@@ -34,7 +39,8 @@ use glam::{DVec2, DVec3};
 use robot_stack::navigation::VoxelGrid;
 use thor::{crossings, episode, free_space, room, Run, Step, CELL_M, RUNS};
 
-const W: usize = 640;
+/// Width of one panel; the GIF is as wide as its panels.
+const PANEL_W: usize = 320;
 const H: usize = 360;
 const TOP: i64 = 62;
 const FOOT: i64 = 34;
@@ -56,8 +62,8 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// One model's crossing: the trace, and how it went.
 struct Replay {
-    /// "static", "cv" or "nav2".
-    kind: &'static str,
+    /// "static", "cv", "nav2", or "real-<controller>" for real Nav2.
+    kind: String,
     trace: Vec<Step>,
     reached: bool,
     time_s: f64,
@@ -83,13 +89,94 @@ impl Replay {
     fn end_s(&self, t0: f64) -> f64 {
         t0 + self.time_s
     }
+
+    /// A real Nav2 run traced by `scripts/nav2_thor.py`: where the robot
+    /// was every 0.1 s and Nav2's global path then; the people drawn as
+    /// they are now, as its costmap has them.
+    fn real(controller: &str, path: &str, run: &Run, t0: f64) -> Self {
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("trace file"))
+                .expect("trace json");
+        let pts: Vec<(f64, DVec3, Vec<DVec3>)> = v["trace"]
+            .as_array()
+            .expect("trace")
+            .iter()
+            .map(|s| {
+                let f = |k: &str| s[k].as_f64().expect("number");
+                let plan = s["plan"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|p| {
+                                DVec3::new(
+                                    p[0].as_f64().unwrap_or(0.0),
+                                    p[1].as_f64().unwrap_or(0.0),
+                                    0.0,
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                (t0 + f("t"), DVec3::new(f("x"), f("y"), 0.0), plan)
+            })
+            .collect();
+        let trace = pts
+            .iter()
+            .enumerate()
+            .map(|(k, (t, at, path))| {
+                let (t1, next) = pts.get(k + 1).map_or((*t + 0.1, *at), |p| (p.0, p.1));
+                let mut plan = vec![(*t, *at), (t1, next)];
+                let (mut d, mut last) = (0.0, next);
+                for p in path {
+                    d += last.distance(*p);
+                    last = *p;
+                    plan.push((t1 + d, *p));
+                }
+                Step {
+                    t_s: *t,
+                    at: *at,
+                    plan,
+                    forecast: thor::still_people(&run.present(*t), *t),
+                }
+            })
+            .collect();
+        let reached = v["reached"].as_bool().unwrap_or(false);
+        let time_s = v["time_s"].as_f64().unwrap_or(0.0);
+        println!(
+            "real nav2 {controller}: collided {}, reached {reached} in {time_s:.1} s, min clearance {:.2} m",
+            v["collided"], v["min_clear_m"].as_f64().unwrap_or(0.0)
+        );
+        Self {
+            kind: format!("real-{controller}"),
+            trace,
+            reached,
+            time_s,
+        }
+    }
 }
 
 fn main() {
     let all: Vec<String> = std::env::args().collect();
     // --nav2: the Nav2-style navigator on the left instead of `static`.
     let nav2 = all.iter().any(|a| a == "--nav2");
-    let args: Vec<String> = all.into_iter().filter(|a| a != "--nav2").collect();
+    // --real CONTROLLER=TRACE.json, repeated: real Nav2 runs, one panel each.
+    let real: Vec<(String, String)> = all
+        .windows(2)
+        .filter(|w| w[0] == "--real")
+        .filter_map(|w| {
+            w[1].split_once('=')
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+        })
+        .collect();
+    let mut args: Vec<String> = Vec::new();
+    let mut it = all.into_iter();
+    while let Some(a) = it.next() {
+        if a == "--real" {
+            it.next();
+        } else if a != "--nav2" {
+            args.push(a);
+        }
+    }
     let data = args.get(1).map_or("data/thor", String::as_str);
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -159,7 +246,7 @@ fn main() {
         .into_iter()
         .find(|c| c.0 == index)
         .expect("crossing index");
-    let replay = |kind: &'static str| {
+    let replay = |kind: &str| {
         let mut trace = Vec::new();
         let (collided, reached, time_s, clear) = if kind == "nav2" {
             thor::episode_nav2_traced(run, &free, None, t0, start, goal, &mut trace)
@@ -179,13 +266,20 @@ fn main() {
             "{kind}: collided {collided}, reached {reached} in {time_s:.1} s, min clearance {clear:.2} m"
         );
         Replay {
-            kind,
+            kind: kind.to_string(),
             trace,
             reached,
             time_s,
         }
     };
-    let models = [replay(if nav2 { "nav2" } else { "static" }), replay("cv")];
+    let mut models: Vec<Replay> = if real.is_empty() {
+        vec![replay(if nav2 { "nav2" } else { "static" })]
+    } else {
+        real.iter()
+            .map(|(c, p)| Replay::real(c, p, run, t0))
+            .collect()
+    };
+    models.push(replay("cv"));
     let end = models.iter().map(|m| m.end_s(t0)).fold(t0, f64::max) + 2.0;
     let frames: Vec<Vec<u8>> = (0..)
         .map(|k| t0 + FRAME_DT_S * f64::from(k))
@@ -208,12 +302,12 @@ impl View {
     fn new(map: &VoxelGrid, panel: usize) -> Self {
         let d = map.dims();
         let (w, h) = (d[0] as f64 * CELL_M, d[1] as f64 * CELL_M);
-        let (pw, ph) = (W as f64 / 2.0 - 12.0, (H as i64 - TOP - FOOT) as f64 - 8.0);
+        let (pw, ph) = (PANEL_W as f64 - 12.0, (H as i64 - TOP - FOOT) as f64 - 8.0);
         let scale = (pw / w).min(ph / h);
         Self {
             origin: map.origin_m().truncate(),
             scale,
-            x0: panel as f64 * W as f64 / 2.0 + (W as f64 / 2.0 - w * scale) / 2.0,
+            x0: (panel * PANEL_W) as f64 + (PANEL_W as f64 - w * scale) / 2.0,
             y0: TOP as f64 + 4.0 + (ph - h * scale) / 2.0 + h * scale,
         }
     }
@@ -228,19 +322,19 @@ impl View {
 fn frame(
     run: &Run,
     map: &Arc<VoxelGrid>,
-    models: &[Replay; 2],
+    models: &[Replay],
     name: &str,
     t0: f64,
     start: DVec3,
     goal: DVec3,
     t: f64,
 ) -> Vec<u8> {
-    let mut cv = Canvas::new();
+    let mut cv = Canvas::new(models.len() * PANEL_W);
     let people = run.present(t);
     for (panel, model) in models.iter().enumerate() {
         let v = View::new(map, panel);
-        let px0 = (panel * W / 2) as i64;
-        cv.clip = Some((px0 + 1, px0 + (W / 2) as i64 - 1));
+        let px0 = (panel * PANEL_W) as i64;
+        cv.clip = Some((px0 + 1, px0 + PANEL_W as i64 - 1));
         let d = map.dims();
         // Room.
         for ix in 0..d[0] {
@@ -351,7 +445,13 @@ fn frame(
                     .iter()
                     .any(|p| p.truncate().distance(at.truncate()) < COLLIDE_M)
             });
-        let (title, sub, title_c) = if model.kind == "nav2" {
+        let real_title = model
+            .kind
+            .strip_prefix("real-")
+            .map(|c| format!("NAV2 {}", c.to_ascii_uppercase()));
+        let (title, sub, title_c) = if let Some(t) = &real_title {
+            (t.as_str(), "ROS 2 NAV2. RED: PEOPLE AS SEEN NOW", RED)
+        } else if model.kind == "nav2" {
             ("NAV2-STYLE", "COSTMAP+A*+DWA. RED: PEOPLE AS SEEN NOW", RED)
         } else if model.kind == "static" {
             (
@@ -382,17 +482,19 @@ fn frame(
         };
         cv.text(px0 + 12, H as i64 - FOOT + 10, &status.0, status.1, 2);
     }
-    cv.vline(W / 2, TOP, H as i64 - 4);
+    for k in 1..models.len() {
+        cv.vline(k * PANEL_W, TOP, H as i64 - 4);
+    }
     cv.text(
         12,
         8,
         &format!(
             "THOR: A LAB, PEOPLE BY MOTION CAPTURE ({}), ONE CROSSING{}",
             name.replace('_', " ").to_ascii_uppercase(),
-            if models[0].kind == "nav2" {
-                ""
-            } else {
+            if models[0].kind == "static" {
                 ", SAME PLANNER"
+            } else {
+                ""
             }
         ),
         [0.75; 3],
@@ -404,6 +506,7 @@ fn frame(
 // ---------------------------------------------------------------- canvas
 
 struct Canvas {
+    w: usize,
     rgb: Vec<[f32; 3]>,
     /// Where pixels are drawn: x in this range and y between `TOP` and
     /// `H - FOOT`; anywhere when `None`.
@@ -411,15 +514,16 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn new() -> Self {
+    fn new(w: usize) -> Self {
         Self {
-            rgb: vec![BG; W * H],
+            w,
+            rgb: vec![BG; w * H],
             clip: None,
         }
     }
 
     fn blend(&mut self, x: i64, y: i64, c: [f32; 3], a: f32) {
-        if x < 0 || y < 0 || x >= W as i64 || y >= H as i64 || a <= 0.0 {
+        if x < 0 || y < 0 || x >= self.w as i64 || y >= H as i64 || a <= 0.0 {
             return;
         }
         if let Some((x0, x1)) = self.clip {
@@ -427,7 +531,7 @@ impl Canvas {
                 return;
             }
         }
-        let px = &mut self.rgb[y as usize * W + x as usize];
+        let px = &mut self.rgb[y as usize * self.w + x as usize];
         let a = a.min(1.0);
         for i in 0..3 {
             px[i] = px[i] * (1.0 - a) + c[i] * a;
@@ -521,6 +625,7 @@ impl Canvas {
 }
 
 fn write_gif(path: &str, images: &[Vec<u8>]) {
+    let w = images.first().map_or(0, |img| img.len() / 3 / H) as u16;
     let mut sample: Vec<u8> = images
         .iter()
         .flat_map(|img| {
@@ -539,8 +644,8 @@ fn write_gif(path: &str, images: &[Vec<u8>]) {
     let palette = quant.color_map_rgb();
     let mut lut = vec![u16::MAX; 1 << 18];
     let file = std::fs::File::create(path).expect("gif file");
-    let mut enc = gif::Encoder::new(std::io::BufWriter::new(file), W as u16, H as u16, &palette)
-        .expect("gif");
+    let mut enc =
+        gif::Encoder::new(std::io::BufWriter::new(file), w, H as u16, &palette).expect("gif");
     enc.set_repeat(gif::Repeat::Infinite).expect("repeat");
     for img in images {
         let indices: Vec<u8> = img
@@ -555,7 +660,7 @@ fn write_gif(path: &str, images: &[Vec<u8>]) {
                 lut[key] as u8
             })
             .collect();
-        let mut frame = gif::Frame::from_indexed_pixels(W as u16, H as u16, indices, None);
+        let mut frame = gif::Frame::from_indexed_pixels(w, H as u16, indices, None);
         frame.delay = DELAY_CS;
         enc.write_frame(&frame).expect("frame");
     }

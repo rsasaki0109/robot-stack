@@ -36,11 +36,11 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 <td><b>When the map is wrong.</b> The door is shut: the same words again, to the next bedroom upstairs. A costmap robot spins at the door.</td>
 </tr>
 <tr>
-<td width="50%"><a href="#a-nav2-style-navigator"><img src="docs/media/thor_nav2.gif" width="100%" alt="The same real crossing with a Nav2-style navigator and with a forecast"></a></td>
+<td width="50%"><a href="#real-nav2-ros-2-jazzy"><img src="docs/media/thor_nav2_real.gif" width="100%" alt="One real THÖR crossing driven by real Nav2 with DWB and with MPPI, both hit by people, and by the forecast, which arrives without contact"></a></td>
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_crawl.gif" width="100%" alt="A Go2 crouching under a table-tennis table while two people play"></a></td>
 </tr>
 <tr>
-<td><b>Measured on real people.</b> THÖR, 208 crossings: real Nav2 (ROS 2 Jazzy) collides in 31 % with DWB and 49 % with MPPI, a Nav2-style navigator in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001), in the same time.</td>
+<td><b>Measured on real people.</b> THÖR, 208 crossings: real Nav2 (ROS 2 Jazzy) collides in 31 % with DWB and 49 % with MPPI, a Nav2-style navigator in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001).</td>
 <td><b>Posture as an axis.</b> 0.44 m under a table, 0.43 m standing: the Go2 crouches; kept standing, as a 2D planner is, it has no way.</td>
 </tr>
 <tr>
@@ -345,7 +345,19 @@ and sends each crossing as a `NavigateToPose` goal. Nav2's parameters are
 its bringup defaults (`scripts/nav2_thor_params.py`), set to our robot:
 0.25 m radius, 1 m/s, 2.5 m/s² (DWB's critics are those of Nav2's
 multi-robot example). Localization is perfect: no AMCL. Collisions are
-scored as above, against the recorded people
+scored as above, against the recorded people.
+
+<p align="center"><img src="docs/media/thor_nav2_real.gif" width="100%" alt="One THÖR crossing three times: real Nav2 with DWB is hit at 5.0 s near the goal, real Nav2 with MPPI at 3.0 s by a person crossing its way, and the robot on a constant-velocity forecast arrives in 4.4 s without contact"></p>
+
+One crossing where both of Nav2's controllers were hit and the forecast
+one was not (Exp 3 run 3, crossing 3; `scripts/nav2_thor.py` with
+`NAV2_TRACE_DIR` records each run, `thor_replay --real` draws it; Nav2's
+global path is the faint line). MPPI keeps to its path as someone walks
+across it and is hit at 3.0 s. DWB is hit at 5.0 s, just short of the goal,
+by a person walking towards it. The forecast one goes first and arrives in
+4.4 s, 0.36 m clear at the closest.
+
+All 208 crossings
 ([output](results/thor_crossing_16_nav2_real.txt),
 [MPPI](results/thor_crossing_16_nav2_real_mppi.jsonl),
 [DWB](results/thor_crossing_16_nav2_real_dwb.jsonl),

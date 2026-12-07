@@ -370,6 +370,7 @@ dependencies = [
  "robot_manipulation",
  "robot_mission",
  "robot_navigation",
+ "serde_json",
 ]
 
 [[package]]

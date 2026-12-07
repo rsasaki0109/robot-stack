@@ -19,6 +19,7 @@ collision is any moment closer than 0.5 m.
 """
 
 import json
+import os
 import math
 import sys
 import threading
@@ -31,7 +32,7 @@ from builtin_interfaces.msg import Time
 from geometry_msgs.msg import PoseStamped, TransformStamped, Twist, TwistStamped
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
-from nav_msgs.msg import OccupancyGrid, Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -47,6 +48,7 @@ GOAL_TOL = 0.4
 MAX_S = 40.0
 BEAMS = 360
 RANGE_MAX = 8.0
+TRACE_DIR = os.environ.get("NAV2_TRACE_DIR")  # one robot trace per crossing
 RTF = float(__import__("os").environ.get("NAV2_RTF", "1.0"))  # real-time factor
 
 
@@ -77,6 +79,9 @@ class Sim(Node):
         self.static_tf = StaticTransformBroadcaster(self)
         self.create_subscription(Twist, "/cmd_vel", self.on_twist, 10)
         self.create_subscription(TwistStamped, "/cmd_vel_stamped", self.on_twist_stamped, 10)
+        # Nav2's global path, for drawing (NAV2_TRACE_DIR).
+        self.plan = []
+        self.create_subscription(Path, "/plan", self.on_plan, 10)
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
         self.clear = [
             self.create_client(ClearEntireCostmap, "/global_costmap/clear_entirely_global_costmap"),
@@ -95,6 +100,11 @@ class Sim(Node):
     def on_twist(self, msg):
         with self.lock:
             self.cmd = (msg.linear.x, msg.angular.z)
+
+    def on_plan(self, msg):
+        pts = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
+        with self.lock:
+            self.plan = pts
 
     def on_twist_stamped(self, msg):
         self.on_twist(msg.twist)
@@ -255,6 +265,9 @@ def main():
         status = None
         stopped_s = 0.0
         first_move_s = None
+        trace = []
+        with sim.lock:
+            sim.plan = []
         while sim.t - t0 < MAX_S:
             k = min(int(round((sim.t - t0) / 0.1)), len(frames) - 1)
             people = frames[k]
@@ -270,6 +283,16 @@ def main():
                     break
             with sim.lock:
                 v, w = sim.cmd
+                plan = sim.plan
+            if TRACE_DIR and len(trace) <= (sim.t - t0) / 0.1 + 1e-6:
+                trace.append(
+                    {
+                        "t": round(sim.t - t0, 3),
+                        "x": round(x, 3),
+                        "y": round(y, 3),
+                        "plan": [[round(a, 2), round(b, 2)] for a, b in plan[::4]],
+                    }
+                )
             if abs(v) < 0.02 and abs(w) < 0.05:
                 stopped_s += DT
             elif first_move_s is None:
@@ -294,6 +317,11 @@ def main():
             "stopped_s": round(stopped_s, 2),
             "first_move_s": None if first_move_s is None else round(first_move_s, 2),
         }
+        if TRACE_DIR:
+            x, y, _ = sim.pose
+            trace.append({"t": round(elapsed, 3), "x": round(x, 3), "y": round(y, 3), "plan": []})
+            name = os.path.join(TRACE_DIR, f"{c['run']}_{c['index']}.json")
+            json.dump({**r, "trace": trace}, open(name, "w"))
         out.write(json.dumps(r) + "\n")
         out.flush()
         print(json.dumps(r), flush=True)
