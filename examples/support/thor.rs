@@ -505,8 +505,8 @@ pub(crate) fn episode_nav2(
     goal: DVec3,
 ) -> (bool, bool, f64, f64) {
     use robot_stack::navigation::planar::{
-        plan_path, Costmap, CostmapConfig, DwaConfig, DwaOutcome, DwaPlanner,
-        GlobalPlannerConfig, OccupancyGrid, Path2d, Pose2d, VelocityCommand2d,
+        plan_path, Costmap, CostmapConfig, DwaConfig, DwaOutcome, DwaPlanner, GlobalPlannerConfig,
+        OccupancyGrid, Path2d, Pose2d, VelocityCommand2d,
     };
     const RES: f64 = 0.1;
     const NAV2_COSTMAP_S: f64 = 0.2;
@@ -528,10 +528,7 @@ pub(crate) fn episode_nav2(
     let wall: Vec<bool> = (0..w * h)
         .map(|k| {
             let (x, y) = centre(k % w, k / w);
-            !free.contains(&(
-                (x / CELL_M).floor() as i64,
-                (y / CELL_M).floor() as i64,
-            ))
+            !free.contains(&((x / CELL_M).floor() as i64, (y / CELL_M).floor() as i64))
         })
         .collect();
     // Walls grown by the robot's radius (configuration space).
@@ -564,7 +561,10 @@ pub(crate) fn episode_nav2(
         let mut lethal = static_lethal.clone();
         let r = ROBOT_RADIUS_M + PED_RADIUS_M;
         for p in people {
-            let (ci, cj) = (((p.x - ox) / RES).round() as i64, ((p.y - oy) / RES).round() as i64);
+            let (ci, cj) = (
+                ((p.x - ox) / RES).round() as i64,
+                ((p.y - oy) / RES).round() as i64,
+            );
             let n = (r / RES).ceil() as i64;
             for dj in -n..=n {
                 for di in -n..=n {
@@ -583,7 +583,10 @@ pub(crate) fn episode_nav2(
             h,
             RES,
             Pose2d::new(ox, oy, 0.0),
-            lethal.iter().map(|l| if *l { 3500 } else { -2000 }).collect(),
+            lethal
+                .iter()
+                .map(|l| if *l { 3500 } else { -2000 })
+                .collect(),
         )
         .expect("grid");
         Costmap::from_occupancy(&grid, &config).expect("costmap")

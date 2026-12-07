@@ -55,8 +55,8 @@ use glam::DVec3;
 mod thor;
 
 use thor::{
-    crossings, episode, episode_reactive, episode_nav2, episode_with, floor_forecaster, free_space, room,
-    GoalForecaster, Reaction, Run, CELL_M, RUNS,
+    crossings, episode, episode_nav2, episode_reactive, episode_with, floor_forecaster, free_space,
+    room, GoalForecaster, Reaction, Run, CELL_M, RUNS,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
