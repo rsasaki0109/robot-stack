@@ -23,6 +23,8 @@
 //! cargo run --release --example thor_replay --features navigation -- data/thor --nav2
 //! ```
 
+#[path = "support/nav2.rs"]
+mod nav2;
 #[path = "support/thor.rs"]
 mod thor;
 

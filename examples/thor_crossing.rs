@@ -51,6 +51,8 @@ use std::collections::BTreeMap;
 
 use glam::DVec3;
 
+#[path = "support/nav2.rs"]
+mod nav2;
 #[path = "support/thor.rs"]
 mod thor;
 

@@ -10,12 +10,21 @@
 //!   present alone would see a free corridor);
 //! - `cv`: constant velocity;
 //! - `learned`: the ETH/UCY trajectory forecaster trained without this scene;
-//! - `blend`: learned 70 % + constant velocity 30 %.
+//! - `blend`: learned 70 % + constant velocity 30 %;
+//! - `nav2`: not a world model but a Nav2-style navigator
+//!   (`support/nav2.rs`: costmap of people as seen now, A*, DWA).
+//!
+//! With no certified plan, the robot takes the least risky one
+//! (`SpaceTimeAstar::plan_least_risk`, `fallback_risk_weight_s` 50) instead
+//! of standing still; `CROWD_LEAST_RISK=0` turns that off.
 //!
 //! ```bash
 //! # data from robot-foresight: python3 training/download.py
 //! cargo run --release --example crowd_crossing -- <data_dir> <models_dir> [episodes_per_scene]
 //! ```
+
+#[path = "support/nav2.rs"]
+mod nav2;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -172,6 +181,40 @@ fn pipeline() -> Pipeline {
         .with_certifier(ForecastCertifier::default())
 }
 
+fn least_risk_weight() -> f64 {
+    std::env::var("CROWD_LEAST_RISK")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(50.0)
+}
+
+/// The Nav2-style navigator on the same crossing, 8 m around its middle, no
+/// walls.
+fn episode_nav2(scene: &Scene, t0: f64, start: DVec3, goal: DVec3) -> (bool, bool, f64, f64) {
+    let centre = (start + goal) * 0.5;
+    let n = (16.0 / nav2::RES).round() as usize;
+    let room = nav2::Room {
+        ox: centre.x - 8.0 + 0.5 * nav2::RES,
+        oy: centre.y - 8.0 + 0.5 * nav2::RES,
+        w: n,
+        h: n,
+        wall: vec![false; n * n],
+    };
+    nav2::drive(
+        &room,
+        ROBOT_RADIUS_M,
+        PED_RADIUS_M,
+        t0,
+        start,
+        goal,
+        0.3,
+        MAX_EPISODE_S,
+        scene.present(t0),
+        &mut |t, _, _| scene.present(t),
+        &mut |_| {},
+    )
+}
+
 /// Runs one crossing; returns (collided, reached, time, min clearance).
 fn episode(
     scene: &Scene,
@@ -209,7 +252,19 @@ fn episode(
             },
             risk_threshold: 0.05,
         };
-        let plan = pipe.decide(&problem).into_solution();
+        let mut plan = pipe.decide(&problem).into_solution();
+        // With no certified plan, the least risky one, not standing still.
+        let least_risk = least_risk_weight();
+        if plan.is_none() && least_risk > 0.0 && forecaster.is_some() {
+            plan = SpaceTimeAstar {
+                max_duration_s: 20.0,
+                max_expansions: 60_000,
+                fallback_risk_weight_s: least_risk,
+                ..SpaceTimeAstar::default()
+            }
+            .plan_least_risk(&problem)
+            .ok();
+        }
         // Execute 0.4 s against the real pedestrians (stay put without a plan).
         for k in 1..=8 {
             let tt = t + FRAME_DT_S * f64::from(k) / 8.0;
@@ -232,7 +287,7 @@ fn main() {
     let data = args.get(1).map_or("data/eth_ucy", String::as_str);
     let models = args.get(2).map_or("models/eth_ucy", String::as_str);
     let per_scene: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(12);
-    let methods = ["snapshot", "cv", "learned", "blend"];
+    let methods = ["snapshot", "cv", "learned", "blend", "nav2"];
     let mut totals: BTreeMap<&str, Tally> = BTreeMap::new();
     let mut totals_wo_univ: BTreeMap<&str, Tally> = BTreeMap::new();
     // Paired outcomes: (scene, crossing) -> method -> collided.
@@ -298,7 +353,14 @@ fn main() {
                                 "blend" => Some(blend),
                                 _ => None,
                             };
-                            out.push((i, episode(scene, f, t0, start, goal, &pipe)));
+                            out.push((
+                                i,
+                                if m == "nav2" {
+                                    episode_nav2(scene, t0, start, goal)
+                                } else {
+                                    episode(scene, f, t0, start, goal, &pipe)
+                                },
+                            ));
                         }
                         out
                     })
@@ -373,6 +435,8 @@ fn print_paired(paired: &BTreeMap<(&str, usize), BTreeMap<&str, bool>>) {
         ("learned", "snapshot"),
         ("learned", "cv"),
         ("blend", "cv"),
+        ("cv", "nav2"),
+        ("nav2", "snapshot"),
     ];
     for (scope, keep) in [("all", None), ("all but univ", Some("univ"))] {
         for (a, b) in pairs {
