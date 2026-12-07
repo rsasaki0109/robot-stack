@@ -17,7 +17,7 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 <td colspan="2"><a href="https://github.com/rsasaki0109/robot-mission#planning-once-or-replanning-among-people"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/mission_crowd.gif" width="100%" alt="The same mission planned once, replanned every second, and with people as still obstacles"></a></td>
 </tr>
 <tr>
-<td colspan="2"><b>Replanning on a forecast, not on where people stand.</b> "Go to the kitchen" with people walking about: planned once (left) or replanned with people as still obstacles, as a costmap has them (right), the Go2 walks into someone; replanned every second on a forecast along the floor plan (middle), it goes round. Over 60 such missions: 19 hit someone, against 29 and 30 (p &lt; 0.01).</td>
+<td colspan="2"><b>Replanning on a forecast, not on where people stand.</b> "Go to the kitchen" with people walking about: planned once (left) or replanned with people as still obstacles, as a costmap has them (right), the Go2 walks into someone; replanned every second on a forecast along the floor plan (middle), it goes round. Over 60 such missions: 14 hit someone, against 26 and 30 (p &lt; 0.01).</td>
 </tr>
 <tr>
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-mission"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/door_upstairs.gif" width="100%" alt="A Go2 told to go to the bedroom upstairs waits for a person on the stairs, climbs and opens the shut door with its arm"></a></td>
@@ -40,7 +40,7 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_crawl.gif" width="100%" alt="A Go2 crouching under a table-tennis table while two people play"></a></td>
 </tr>
 <tr>
-<td><b>Measured on real people.</b> THÖR, 208 crossings: costmap obstacles collide in 30 %, a constant-velocity forecast in 16 % (p = 0.0001).</td>
+<td><b>Measured on real people.</b> THÖR, 208 crossings: a Nav2-style navigator (costmap, A*, DWA) collides in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001), in the same time.</td>
 <td><b>Posture as an axis.</b> 0.44 m under a table, 0.43 m standing: the Go2 crouches; kept standing, as a 2D planner is, it has no way.</td>
 </tr>
 <tr>
@@ -276,6 +276,44 @@ about a third; the forecast's were already few. What is left is
 mostly people who would have to step aside faster than 1 m/s or who have
 the robot behind them. The reaction model is a simple one of our own
 choosing, not fitted to how THÖR's participants react to a robot.
+
+### A Nav2-style navigator
+
+`static` shares the forecast's space-time planner, so it is not how a
+costmap navigator drives. `--nav2` adds one built like Nav2's default
+stack from `robot_navigation::planar`: a costmap (0.1 m cells) with the
+walls and every person as a disc, cleared and marked again every 0.2 s,
+inflated 0.5 m; A* replanning the global path every 1 s; DWA (as DWB:
+1.7 s rollouts, scored by heading, clearance, speed and path) choosing a
+velocity every 0.1 s for a differential-drive base at up to 1 m/s; with no
+path or no admissible velocity, it stops. Same 208 crossings
+([output](results/thor_crossing_16_nav2.txt),
+[with people who step aside](results/thor_crossing_16_nav2_react.txt)):
+
+| navigator | collisions (95 % CI) | reached goal | mean time | with people who step aside |
+|---|---:|---:|---:|---:|
+| Nav2-style (costmap, A*, DWA) | 41.3 % (34.9-48.1) | 100 % | 8.7 s | 19.7 % |
+| **space-time planner on a constant velocity forecast** | **5.3 % (3.0-9.2)** | 100 % | 7.6 s | **4.8 %** |
+
+**On the same crossings, only the Nav2-style navigator collided in 76 and
+only the forecast one in 1 (p < 0.0001; with people who step aside 33 and
+2).** It reacts to where people are, every 0.1 s, but nothing in its
+costmap says where they will be: it drives into the space someone is
+about to walk through, and when the dynamic window has no admissible
+velocity it stops in their way. More caution does not fix that (all on the
+same crossings, without people stepping aside):
+
+| Nav2-style setting | collisions | mean time |
+|---|---:|---:|
+| inflation 0.5 m, clearance weight 1 (above) | 41.3 % | 8.7 s |
+| inflation 1.0 m | 38.5 % | 8.7 s |
+| inflation 1.0 m, clearance weight 3 | 40.4 % | 9.6 s |
+| inflation 1.5 m, clearance weight 3 | 38.9 % | 9.4 s |
+| inflation 1.0 m, 0.6 m/s | 45.7 % | 13.1 s |
+
+(`NAV2_INFLATION`, `NAV2_CLEARANCE`, `NAV2_SPEED`.) It is a reimplementation
+of Nav2's structure with our own planners, not Nav2 itself, and its base
+turns where ours does not; but no setting comes near the forecast.
 
 ### Knowing where people go does not help here (yet)
 

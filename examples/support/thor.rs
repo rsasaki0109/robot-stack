@@ -486,6 +486,173 @@ pub(crate) fn episode_with(
     (min_clear <= 0.0, false, MAX_EPISODE_S, min_clear)
 }
 
+/// A Nav2-style navigator, for comparison: no forecast, people as they are
+/// seen now. Its costmap (0.1 m cells) has the walls and each person as a
+/// disc, refreshed every `NAV2_COSTMAP_S` (Nav2's local costmap clears and
+/// marks each update); obstacles are grown by the robot's radius, so a
+/// lethal cell is contact, inflated 0.5 m beyond. A* (Nav2's NavFn) replans
+/// the global path every `NAV2_REPLAN_S`; DWA (as Nav2's DWB: 1.7 s
+/// rollouts, scored by heading, clearance, speed and path) picks the
+/// velocity every `NAV2_CONTROL_S` for a differential-drive base at up to
+/// 1 m/s. With no path or no admissible velocity, it stops (Nav2's wait
+/// recovery). Returns (collided, reached, time, min clearance).
+pub(crate) fn episode_nav2(
+    run: &Run,
+    free: &HashSet<(i64, i64)>,
+    reaction: Option<Reaction>,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+) -> (bool, bool, f64, f64) {
+    use robot_stack::navigation::planar::{
+        plan_path, Costmap, CostmapConfig, DwaConfig, DwaOutcome, DwaPlanner,
+        GlobalPlannerConfig, OccupancyGrid, Path2d, Pose2d, VelocityCommand2d,
+    };
+    const RES: f64 = 0.1;
+    const NAV2_COSTMAP_S: f64 = 0.2;
+    const NAV2_REPLAN_S: f64 = 1.0;
+    const NAV2_CONTROL_S: f64 = 0.1;
+    let (x0, x1) = (
+        free.iter().map(|c| c.0).min().unwrap_or(0) - 1,
+        free.iter().map(|c| c.0).max().unwrap_or(0) + 1,
+    );
+    let (y0, y1) = (
+        free.iter().map(|c| c.1).min().unwrap_or(0) - 1,
+        free.iter().map(|c| c.1).max().unwrap_or(0) + 1,
+    );
+    let ox = x0 as f64 * CELL_M + 0.5 * RES;
+    let oy = y0 as f64 * CELL_M + 0.5 * RES;
+    let w = (((x1 - x0 + 1) as f64 * CELL_M) / RES).round() as usize;
+    let h = (((y1 - y0 + 1) as f64 * CELL_M) / RES).round() as usize;
+    let centre = |i: usize, j: usize| (ox + i as f64 * RES, oy + j as f64 * RES);
+    let wall: Vec<bool> = (0..w * h)
+        .map(|k| {
+            let (x, y) = centre(k % w, k / w);
+            !free.contains(&(
+                (x / CELL_M).floor() as i64,
+                (y / CELL_M).floor() as i64,
+            ))
+        })
+        .collect();
+    // Walls grown by the robot's radius (configuration space).
+    let reach = (ROBOT_RADIUS_M / RES).ceil() as i64;
+    let mut static_lethal = vec![false; w * h];
+    for k in (0..w * h).filter(|k| wall[*k]) {
+        let (i, j) = ((k % w) as i64, (k / w) as i64);
+        for dj in -reach..=reach {
+            for di in -reach..=reach {
+                let (a, b) = (i + di, j + dj);
+                if a >= 0
+                    && b >= 0
+                    && (a as usize) < w
+                    && (b as usize) < h
+                    && ((di * di + dj * dj) as f64).sqrt() * RES <= ROBOT_RADIUS_M
+                {
+                    static_lethal[b as usize * w + a as usize] = true;
+                }
+            }
+        }
+    }
+    let config = CostmapConfig {
+        occupied_probability: 0.65,
+        free_probability: 0.35,
+        inscribed_radius_m: 0.0,
+        inflation_radius_m: env_f("NAV2_INFLATION", 0.5),
+        cost_scaling_factor: 3.0,
+    };
+    let costmap_of = |people: &[DVec3]| {
+        let mut lethal = static_lethal.clone();
+        let r = ROBOT_RADIUS_M + PED_RADIUS_M;
+        for p in people {
+            let (ci, cj) = (((p.x - ox) / RES).round() as i64, ((p.y - oy) / RES).round() as i64);
+            let n = (r / RES).ceil() as i64;
+            for dj in -n..=n {
+                for di in -n..=n {
+                    let (a, b) = (ci + di, cj + dj);
+                    if a >= 0 && b >= 0 && (a as usize) < w && (b as usize) < h {
+                        let (x, y) = centre(a as usize, b as usize);
+                        if (x - p.x).hypot(y - p.y) <= r {
+                            lethal[b as usize * w + a as usize] = true;
+                        }
+                    }
+                }
+            }
+        }
+        let grid = OccupancyGrid::from_log_odds(
+            w,
+            h,
+            RES,
+            Pose2d::new(ox, oy, 0.0),
+            lethal.iter().map(|l| if *l { 3500 } else { -2000 }).collect(),
+        )
+        .expect("grid");
+        Costmap::from_occupancy(&grid, &config).expect("costmap")
+    };
+    let dwa = DwaPlanner::new(DwaConfig {
+        min_linear_m_s: 0.0,
+        max_angular_rad_s: 2.0,
+        max_linear_accel_m_s2: 2.5,
+        max_angular_accel_rad_s2: 3.2,
+        linear_samples: 11,
+        angular_samples: 21,
+        simulate_time_s: 1.7,
+        simulation_step_s: 0.1,
+        goal_tolerance_m: 0.4,
+        heading_lookahead_m: 0.5,
+        clearance_weight: env_f("NAV2_CLEARANCE", 1.0),
+        max_linear_m_s: env_f("NAV2_SPEED", 1.0),
+        ..DwaConfig::default()
+    });
+    let global = GlobalPlannerConfig::default();
+    let mut pose = Pose2d::new(start.x, start.y, (goal.y - start.y).atan2(goal.x - start.x));
+    let mut cmd = VelocityCommand2d::new(0.0, 0.0);
+    let mut offsets = Offsets::default();
+    let mut min_clear = f64::INFINITY;
+    let mut people = run.present(t0);
+    let mut costmap = costmap_of(&people);
+    let mut path: Option<Path2d> = None;
+    let (mut next_costmap, mut next_replan) = (t0, t0);
+    let mut t = t0;
+    while t < t0 + MAX_EPISODE_S {
+        let at = DVec3::new(pose.x_m, pose.y_m, start.z);
+        if at.truncate().distance(goal.truncate()) <= 0.4 {
+            return (min_clear <= 0.0, true, t - t0, min_clear);
+        }
+        if t >= next_costmap - 1e-9 {
+            costmap = costmap_of(&people);
+            next_costmap = t + NAV2_COSTMAP_S;
+        }
+        if t >= next_replan - 1e-9 || path.is_none() {
+            path = plan_path(&costmap, at, goal, &global).ok();
+            next_replan = t + NAV2_REPLAN_S;
+        }
+        cmd = match path
+            .as_ref()
+            .map(|p| dwa.compute_command(&costmap, p, pose, cmd))
+        {
+            Some(Ok(DwaOutcome::Command(c))) => c,
+            _ => VelocityCommand2d::new(0.0, 0.0),
+        };
+        let dt = NAV2_CONTROL_S;
+        pose = Pose2d::new(
+            pose.x_m + cmd.linear_m_s * pose.yaw_rad.cos() * dt,
+            pose.y_m + cmd.linear_m_s * pose.yaw_rad.sin() * dt,
+            pose.yaw_rad + cmd.angular_rad_s * dt,
+        );
+        t += dt;
+        let q = DVec3::new(pose.x_m, pose.y_m, start.z);
+        people = match &reaction {
+            Some(r) => offsets.step(run, r, q, t, dt),
+            None => run.present(t),
+        };
+        for person in &people {
+            min_clear = min_clear
+                .min(q.truncate().distance(person.truncate()) - ROBOT_RADIUS_M - PED_RADIUS_M);
+        }
+    }
+    (min_clear <= 0.0, false, MAX_EPISODE_S, min_clear)
+}
+
 /// The crossings of a run: `per_run` start times with at least four people
 /// in the room, spread over the run, alternating between the crossing
 /// along the walked space and the one across it, both ways. Each is

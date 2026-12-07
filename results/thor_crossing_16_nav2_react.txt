@@ -1,0 +1,77 @@
+people react to the robot: Reaction { strength_mps2: 2.1, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 1.0 }
+Exp_1: room 14.0 x 17.2 m, 638 free cells; crossing points [(-2.6, -3.4), (3.8, 3.8), (2.2, -1.0), (-1.0, 1.8)]
+== Exp_1_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       7.6s          0.47m
+  cv              16       6.2%    1.1-28.3  %      100%       7.3s          0.60m
+  nav2            16      12.5%    3.5-36.0  %      100%       9.4s          0.48m
+== Exp_1_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.7s          0.38m
+  cv              16       6.2%    1.1-28.3  %      100%       7.5s          0.46m
+  nav2            16      25.0%   10.2-49.5  %      100%       8.4s          0.39m
+== Exp_1_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.1s          0.49m
+  cv              16       6.2%    1.1-28.3  %      100%       7.6s          0.59m
+  nav2            16      31.2%   14.2-55.6  %      100%       8.7s          0.49m
+== Exp_1_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16       6.2%    1.1-28.3  %      100%       7.1s          0.57m
+  cv              16       6.2%    1.1-28.3  %      100%       7.3s          0.58m
+  nav2            16      12.5%    3.5-36.0  %      100%       8.7s          0.48m
+Exp_2: room 15.2 x 17.6 m, 677 free cells; crossing points [(-3.0, -3.0), (3.8, 3.8), (2.2, -1.4), (-1.4, 1.8)]
+== Exp_2_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16       6.2%    1.1-28.3  %      100%       7.4s          0.51m
+  cv              16       6.2%    1.1-28.3  %      100%       7.4s          0.55m
+  nav2            16       6.2%    1.1-28.3  %      100%       8.6s          0.47m
+== Exp_2_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      31.2%   14.2-55.6  %      100%       7.6s          0.36m
+  cv              16       6.2%    1.1-28.3  %      100%       7.9s          0.47m
+  nav2            16      18.8%    6.6-43.0  %      100%       9.4s          0.46m
+== Exp_2_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16       6.2%    1.1-28.3  %      100%       7.5s          0.55m
+  cv              16       0.0%    0.0-19.4  %      100%       8.0s          0.60m
+  nav2            16      18.8%    6.6-43.0  %      100%       8.5s          0.49m
+== Exp_2_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.7s          0.39m
+  cv              16      12.5%    3.5-36.0  %      100%       7.8s          0.42m
+  nav2            16      12.5%    3.5-36.0  %      100%       8.6s          0.35m
+== Exp_2_run_5
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.7s          0.33m
+  cv              16       6.2%    1.1-28.3  %      100%       7.4s          0.37m
+  nav2            16      31.2%   14.2-55.6  %      100%       9.5s          0.35m
+Exp_3: room 14.4 x 17.6 m, 706 free cells; crossing points [(-2.6, -3.0), (3.8, 3.8), (2.2, -1.0), (-1.0, 2.2)]
+== Exp_3_run_1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.4s          0.26m
+  cv              16       0.0%    0.0-19.4  %      100%       7.7s          0.35m
+  nav2            16      18.8%    6.6-43.0  %      100%       9.1s          0.25m
+== Exp_3_run_2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      25.0%   10.2-49.5  %      100%       7.3s          0.32m
+  cv              16       0.0%    0.0-19.4  %      100%       7.8s          0.42m
+  nav2            16      25.0%   10.2-49.5  %      100%       9.0s          0.29m
+== Exp_3_run_3
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      18.8%    6.6-43.0  %      100%       7.0s          0.22m
+  cv              16       6.2%    1.1-28.3  %      100%       7.3s          0.31m
+  nav2            16      18.8%    6.6-43.0  %      100%       8.2s          0.19m
+== Exp_3_run_4
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static          16      37.5%   18.5-61.4  %      100%       7.2s          0.21m
+  cv              16       0.0%    0.0-19.4  %      100%       7.6s          0.31m
+  nav2            16      25.0%   10.2-49.5  %      100%       8.2s          0.23m
+== all runs
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  static         208      21.2%   16.2-27.2  %      100%       7.4s          0.39m
+  cv             208       4.8%    2.6-8.6   %      100%       7.6s          0.46m
+  nav2           208      19.7%   14.9-25.6  %      100%       8.8s          0.38m
+== paired (same crossings): only cv collided 1, only static collided 35, exact McNemar p = 0.0000
+== paired (same crossings): only nav2 collided 14, only static collided 17, exact McNemar p = 0.7201
+== paired (same crossings): only cv collided 2, only nav2 collided 33, exact McNemar p = 0.0000

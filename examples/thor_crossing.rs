@@ -34,13 +34,17 @@
 //!     walked in the experiment's other runs, up to three ways that start
 //!     out the way they head; someone standing stays.
 //!
+//! - `nav2` (with `--nav2`): not a world model but a Nav2-style navigator
+//!   (`support/thor.rs`, `episode_nav2`): costmap of people as seen now,
+//!   A* global path, DWA local planner, differential drive;
+//!   `NAV2_INFLATION`, `NAV2_CLEARANCE`, `NAV2_SPEED` tune it.
 //! - **Planner:** with no plan under the risk threshold, the least risky
 //!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
 //!   turns that off and the robot stands where it is.
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
-//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor]
+//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor] [--nav2]
 //! ```
 
 use std::collections::BTreeMap;
@@ -51,7 +55,7 @@ use glam::DVec3;
 mod thor;
 
 use thor::{
-    crossings, episode, episode_reactive, episode_with, floor_forecaster, free_space, room,
+    crossings, episode, episode_reactive, episode_nav2, episode_with, floor_forecaster, free_space, room,
     GoalForecaster, Reaction, Run, CELL_M, RUNS,
 };
 
@@ -81,6 +85,10 @@ fn main() {
     }
     if with_floor {
         methods.push("floor");
+    }
+    let with_nav2 = args.iter().any(|a| a == "--nav2");
+    if with_nav2 {
+        methods.push("nav2");
     }
     let methods = methods.as_slice();
     let forecast_error = args.iter().any(|a| a == "--forecast-error");
@@ -148,7 +156,8 @@ fn main() {
             let mut results: Vec<(usize, (bool, bool, f64, f64))> = std::thread::scope(|sc| {
                 let handles: Vec<_> = (0..workers)
                     .map(|w| {
-                        let (jobs, run, map, goals, floor) = (&jobs, run, &map, &goals, &floor);
+                        let (jobs, run, map, goals, floor, free) =
+                            (&jobs, run, &map, &goals, &floor, &free);
                         sc.spawn(move || {
                             jobs.iter()
                                 .enumerate()
@@ -158,6 +167,9 @@ fn main() {
                                     (
                                         j,
                                         match react {
+                                            _ if m == "nav2" => {
+                                                episode_nav2(run, free, react, t0, s, g)
+                                            }
                                             _ if m == "floor" => episode_with(
                                                 run,
                                                 map,
@@ -225,6 +237,9 @@ fn main() {
     }
     if with_floor {
         pairs.extend([("floor", "static"), ("floor", "cv")]);
+    }
+    if with_nav2 {
+        pairs.extend([("nav2", "static"), ("cv", "nav2")]);
     }
     for (a, b) in &pairs {
         let (mut only_a, mut only_b) = (0, 0);
