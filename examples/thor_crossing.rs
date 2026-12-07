@@ -41,6 +41,10 @@
 //! - **Planner:** with no plan under the risk threshold, the least risky
 //!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
 //!   turns that off and the robot stands where it is.
+//! - **Real Nav2:** `--export FILE` writes the crossings (walls, start,
+//!   goal, people every 0.1 s) as JSON for `scripts/nav2_thor.py`;
+//!   `--outcomes FILE` writes one JSON line per crossing and method to
+//!   pair with it.
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
@@ -118,6 +122,11 @@ fn main() {
     }
     let mut totals: BTreeMap<&str, Tally> = BTreeMap::new();
     let mut paired: BTreeMap<(&str, usize), BTreeMap<&str, bool>> = BTreeMap::new();
+    let outcomes_path = args
+        .iter()
+        .position(|a| a == "--outcomes")
+        .and_then(|i| args.get(i + 1));
+    let mut outcomes = String::new();
     for exp in ["Exp_1", "Exp_2", "Exp_3"] {
         let of_exp: Vec<&Run> = runs
             .iter()
@@ -230,6 +239,9 @@ fn main() {
             for (j, (hit, reached, time, clear)) in results {
                 let (i, _, m, _, _) = jobs[j];
                 paired.entry((name, i)).or_default().insert(m, hit);
+                outcomes.push_str(&format!(
+                    "{{\"run\":\"{name}\",\"index\":{i},\"method\":\"{m}\",\"collided\":{hit},\"reached\":{reached},\"time_s\":{time:.2},\"min_clear_m\":{clear:.3}}}\n"
+                ));
                 for tally in [per.entry(m).or_default(), totals.entry(m).or_default()] {
                     tally.episodes += 1;
                     tally.collided += usize::from(hit);
@@ -242,6 +254,9 @@ fn main() {
         }
     }
     print_table("all runs", &totals, methods);
+    if let Some(path) = outcomes_path {
+        std::fs::write(path, &outcomes).expect("write outcomes");
+    }
     let mut pairs: Vec<(&str, &str)> = vec![("cv", "static")];
     if with_goal {
         pairs.extend([("goal", "static"), ("goal", "cv")]);
