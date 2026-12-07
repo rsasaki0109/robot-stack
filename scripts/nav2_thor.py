@@ -52,8 +52,8 @@ RTF = float(__import__("os").environ.get("NAV2_RTF", "1.0"))  # real-time factor
 
 def stamp(t):
     s = Time()
-    s.sec = int(t)
-    s.nanosec = int(round((t - int(t)) * 1e9)) % 1_000_000_000
+    ns = int(round(t * 1e9))
+    s.sec, s.nanosec = divmod(ns, 1_000_000_000)
     return s
 
 
@@ -82,11 +82,14 @@ class Sim(Node):
             self.create_client(ClearEntireCostmap, "/global_costmap/clear_entirely_global_costmap"),
             self.create_client(ClearEntireCostmap, "/local_costmap/clear_entirely_local_costmap"),
         ]
-        tf = TransformStamped()
-        tf.header.frame_id = "map"
-        tf.child_frame_id = "odom"
-        tf.transform.rotation.w = 1.0
-        self.static_tf.sendTransform(tf)
+        fixed = []
+        for parent, child in (("map", "odom"), ("base_link", "base_scan"), ("base_link", "base_footprint")):
+            tf = TransformStamped()
+            tf.header.frame_id = parent
+            tf.child_frame_id = child
+            tf.transform.rotation.w = 1.0
+            fixed.append(tf)
+        self.static_tf.sendTransform(fixed)
         self.walls = None
 
     def on_twist(self, msg):
@@ -154,15 +157,7 @@ class Sim(Node):
         tf.transform.translation.y = float(y)
         tf.transform.rotation.z = math.sin(yaw / 2)
         tf.transform.rotation.w = math.cos(yaw / 2)
-        fixed = []
-        for child in ("base_scan", "base_footprint"):
-            f = TransformStamped()
-            f.header.stamp = stamp(t)
-            f.header.frame_id = "base_link"
-            f.child_frame_id = child
-            f.transform.rotation.w = 1.0
-            fixed.append(f)
-        self.tf.sendTransform([tf] + fixed)
+        self.tf.sendTransform(tf)
         o = Odometry()
         o.header.stamp = stamp(t)
         o.header.frame_id = "odom"
@@ -258,6 +253,8 @@ def main():
         min_clear = math.inf
         reached = False
         status = None
+        stopped_s = 0.0
+        first_move_s = None
         while sim.t - t0 < MAX_S:
             k = min(int(round((sim.t - t0) / 0.1)), len(frames) - 1)
             people = frames[k]
@@ -271,6 +268,12 @@ def main():
                 status = result_fut.result().status
                 if status != GoalStatus.STATUS_SUCCEEDED:
                     break
+            with sim.lock:
+                v, w = sim.cmd
+            if abs(v) < 0.02 and abs(w) < 0.05:
+                stopped_s += DT
+            elif first_move_s is None:
+                first_move_s = sim.t - t0
             sim.step(people)
         elapsed = sim.t - t0
         if result_fut is not None and not result_fut.done():
@@ -288,6 +291,8 @@ def main():
             "min_clear_m": round(min_clear, 3),
             "accepted": bool(handle.accepted),
             "status": status,
+            "stopped_s": round(stopped_s, 2),
+            "first_move_s": None if first_move_s is None else round(first_move_s, 2),
         }
         out.write(json.dumps(r) + "\n")
         out.flush()
