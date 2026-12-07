@@ -107,6 +107,15 @@ fn main() {
         forecast_errors(&runs);
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--export") {
+        export(
+            &runs,
+            per_run,
+            args.get(i + 1)
+                .map_or("thor_crossings.json", String::as_str),
+        );
+        return;
+    }
     let mut totals: BTreeMap<&str, Tally> = BTreeMap::new();
     let mut paired: BTreeMap<(&str, usize), BTreeMap<&str, bool>> = BTreeMap::new();
     for exp in ["Exp_1", "Exp_2", "Exp_3"] {
@@ -257,6 +266,72 @@ fn main() {
             mcnemar_p(only_a, only_b)
         );
     }
+}
+
+/// The crossings for another navigator (`scripts/nav2_thor.py`), as JSON:
+/// per experiment the walls (0.4 m cells), and per crossing its run, index,
+/// start time, start, goal and everyone's position every 0.1 s for
+/// `MAX_EPISODE_S` (people absent are left out of that frame).
+fn export(runs: &[(&str, Run)], per_run: usize, path: &str) {
+    use std::fmt::Write;
+    let mut out = String::from("{\"cell_m\": 0.4, \"experiments\": {");
+    let mut crossings_json = Vec::new();
+    for (e, exp) in ["Exp_1", "Exp_2", "Exp_3"].iter().enumerate() {
+        let of_exp: Vec<&Run> = runs
+            .iter()
+            .filter(|(n, _)| n.starts_with(exp))
+            .map(|(_, r)| r)
+            .collect();
+        let free = free_space(&of_exp);
+        let (map, corners) = room(&free);
+        let d = map.dims();
+        let o = map.origin_m();
+        let occ: Vec<String> = (0..d[1])
+            .flat_map(|y| (0..d[0]).map(move |x| (x, y)))
+            .map(|(x, y)| u8::from(map.is_occupied_cell([x, y, 0])).to_string())
+            .collect();
+        if e > 0 {
+            out.push(',');
+        }
+        write!(
+            out,
+            "\"{exp}\": {{\"origin\": [{}, {}], \"nx\": {}, \"ny\": {}, \"occupied\": [{}]}}",
+            o.x,
+            o.y,
+            d[0],
+            d[1],
+            occ.join(",")
+        )
+        .expect("write");
+        for (name, run) in runs.iter().filter(|(n, _)| n.starts_with(exp)) {
+            for (i, t0, s, g) in crossings(run, &corners, per_run) {
+                let frames: Vec<String> = (0..=(thor::MAX_EPISODE_S * 10.0) as usize)
+                    .map(|k| {
+                        let t = t0 + 0.1 * k as f64;
+                        let ps: Vec<String> = run
+                            .present(t)
+                            .iter()
+                            .map(|p| format!("[{:.3},{:.3}]", p.x, p.y))
+                            .collect();
+                        format!("[{}]", ps.join(","))
+                    })
+                    .collect();
+                crossings_json.push(format!(
+                    "{{\"exp\": \"{exp}\", \"run\": \"{name}\", \"index\": {i}, \"t0\": {t0}, \"start\": [{}, {}], \"goal\": [{}, {}], \"people\": [{}]}}",
+                    s.x,
+                    s.y,
+                    g.x,
+                    g.y,
+                    frames.join(",")
+                ));
+            }
+        }
+    }
+    out.push_str("}, \"crossings\": [");
+    out.push_str(&crossings_json.join(",\n"));
+    out.push_str("]}\n");
+    std::fs::write(path, out).expect("write export");
+    println!("wrote {path}: {} crossings", crossings_json.len());
 }
 
 /// How far the forecasts are from where people really were, 1, 2 and 3 s

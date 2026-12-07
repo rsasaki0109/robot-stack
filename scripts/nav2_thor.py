@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""The THÖR crossings with the real Nav2 (ROS 2 Jazzy) driving.
+
+A small simulator stands in for the robot and the world: it owns the clock
+(/clock), drives a differential-drive base from /cmd_vel, publishes its
+odometry and TF (map -> odom -> base_link), the walls as /map, and a 2D
+laser (/scan, 360 beams, 0.05-8 m) ray-cast against the walls and the
+recorded people (discs of 0.25 m). Nav2's own bringup (bt_navigator,
+planner, controller, costmaps, behaviours, velocity smoother, collision
+monitor) gets one NavigateToPose goal per crossing. The people are the
+recorded ones and do not react, as in `examples/thor_crossing.rs`; a
+collision is any moment closer than 0.5 m.
+
+    cargo run --release --example thor_crossing --features navigation -- \
+        data/thor 16 --export thor_crossings.json
+    ros2 launch nav2_bringup navigation_launch.py use_sim_time:=True \
+        params_file:=nav2_thor_params.yaml &
+    python3 scripts/nav2_thor.py thor_crossings.json results.jsonl
+"""
+
+import json
+import math
+import sys
+import threading
+import time
+
+import numpy as np
+import rclpy
+from action_msgs.msg import GoalStatus
+from builtin_interfaces.msg import Time
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist, TwistStamped
+from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ClearEntireCostmap
+from nav_msgs.msg import OccupancyGrid, Odometry
+from rclpy.action import ActionClient
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import LaserScan
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
+
+DT = 0.05  # simulation step (s)
+ROBOT_R = 0.25
+PED_R = 0.25
+GOAL_TOL = 0.4
+MAX_S = 40.0
+BEAMS = 360
+RANGE_MAX = 8.0
+RTF = float(__import__("os").environ.get("NAV2_RTF", "1.0"))  # real-time factor
+
+
+def stamp(t):
+    s = Time()
+    s.sec = int(t)
+    s.nanosec = int(round((t - int(t)) * 1e9)) % 1_000_000_000
+    return s
+
+
+class Sim(Node):
+    def __init__(self):
+        super().__init__("thor_sim")
+        self.t = 1000.0
+        self.pose = [0.0, 0.0, 0.0]
+        self.cmd = (0.0, 0.0)
+        self.lock = threading.Lock()
+        self.clock_pub = self.create_publisher(Clock, "/clock", 10)
+        self.odom_pub = self.create_publisher(Odometry, "/odom", 10)
+        self.scan_pub = self.create_publisher(LaserScan, "/scan", 10)
+        latched = QoSProfile(
+            depth=1,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            reliability=ReliabilityPolicy.RELIABLE,
+        )
+        self.map_pub = self.create_publisher(OccupancyGrid, "/map", latched)
+        self.tf = TransformBroadcaster(self)
+        self.static_tf = StaticTransformBroadcaster(self)
+        self.create_subscription(Twist, "/cmd_vel", self.on_twist, 10)
+        self.create_subscription(TwistStamped, "/cmd_vel_stamped", self.on_twist_stamped, 10)
+        self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.clear = [
+            self.create_client(ClearEntireCostmap, "/global_costmap/clear_entirely_global_costmap"),
+            self.create_client(ClearEntireCostmap, "/local_costmap/clear_entirely_local_costmap"),
+        ]
+        tf = TransformStamped()
+        tf.header.frame_id = "map"
+        tf.child_frame_id = "odom"
+        tf.transform.rotation.w = 1.0
+        self.static_tf.sendTransform(tf)
+        self.walls = None
+
+    def on_twist(self, msg):
+        with self.lock:
+            self.cmd = (msg.linear.x, msg.angular.z)
+
+    def on_twist_stamped(self, msg):
+        self.on_twist(msg.twist)
+
+    def set_map(self, exp):
+        cell = 0.4
+        nx, ny = exp["nx"], exp["ny"]
+        occ = np.array(exp["occupied"], dtype=bool).reshape(ny, nx)
+        self.walls = (np.array(exp["origin"], dtype=float), cell, occ)
+        m = OccupancyGrid()
+        m.header.frame_id = "map"
+        m.header.stamp = stamp(self.t)
+        m.info.resolution = cell
+        m.info.width = nx
+        m.info.height = ny
+        m.info.origin.position.x = float(exp["origin"][0])
+        m.info.origin.position.y = float(exp["origin"][1])
+        m.info.origin.orientation.w = 1.0
+        m.data = [100 if o else 0 for o in occ.flatten()]
+        self.map_pub.publish(m)
+
+    def scan(self, people):
+        """Ranges from the robot over BEAMS directions, against the walls
+        (stepped at 2 cm) and the people (exact ray-disc)."""
+        x, y, yaw = self.pose
+        angles = yaw + np.linspace(-math.pi, math.pi, BEAMS, endpoint=False)
+        d = np.stack([np.cos(angles), np.sin(angles)], axis=1)
+        ranges = np.full(BEAMS, RANGE_MAX)
+        origin, cell, occ = self.walls
+        steps = np.arange(0.02, RANGE_MAX, 0.02)
+        px = x + d[:, :1] * steps[None, :]
+        py = y + d[:, 1:] * steps[None, :]
+        ix = np.floor((px - origin[0]) / cell).astype(int)
+        iy = np.floor((py - origin[1]) / cell).astype(int)
+        inside = (ix >= 0) & (iy >= 0) & (ix < occ.shape[1]) & (iy < occ.shape[0])
+        hit = ~inside
+        hit[inside] = occ[iy[inside], ix[inside]]
+        first = np.where(hit.any(axis=1), hit.argmax(axis=1), len(steps) - 1)
+        ranges = np.minimum(ranges, steps[first])
+        for p in people:
+            c = np.array(p) - np.array([x, y])
+            b = d @ c
+            disc = b * b - (c @ c - PED_R * PED_R)
+            ok = (disc >= 0) & (b > 0)
+            r = b - np.sqrt(np.where(ok, disc, 0.0))
+            ranges = np.where(ok & (r > 0.05), np.minimum(ranges, r), ranges)
+        return ranges
+
+    def publish(self, people):
+        t = self.t
+        c = Clock()
+        c.clock = stamp(t)
+        self.clock_pub.publish(c)
+        x, y, yaw = self.pose
+        tf = TransformStamped()
+        tf.header.stamp = stamp(t)
+        tf.header.frame_id = "odom"
+        tf.child_frame_id = "base_link"
+        tf.transform.translation.x = float(x)
+        tf.transform.translation.y = float(y)
+        tf.transform.rotation.z = math.sin(yaw / 2)
+        tf.transform.rotation.w = math.cos(yaw / 2)
+        fixed = []
+        for child in ("base_scan", "base_footprint"):
+            f = TransformStamped()
+            f.header.stamp = stamp(t)
+            f.header.frame_id = "base_link"
+            f.child_frame_id = child
+            f.transform.rotation.w = 1.0
+            fixed.append(f)
+        self.tf.sendTransform([tf] + fixed)
+        o = Odometry()
+        o.header.stamp = stamp(t)
+        o.header.frame_id = "odom"
+        o.child_frame_id = "base_link"
+        o.pose.pose.position.x = float(x)
+        o.pose.pose.position.y = float(y)
+        o.pose.pose.orientation = tf.transform.rotation
+        with self.lock:
+            v, w = self.cmd
+        o.twist.twist.linear.x = float(v)
+        o.twist.twist.angular.z = float(w)
+        self.odom_pub.publish(o)
+        if self.walls is not None:
+            s = LaserScan()
+            s.header.stamp = stamp(t)
+            s.header.frame_id = "base_scan"
+            s.angle_min = -math.pi
+            s.angle_max = math.pi - 2 * math.pi / BEAMS
+            s.angle_increment = 2 * math.pi / BEAMS
+            s.range_min = 0.05
+            s.range_max = RANGE_MAX
+            s.ranges = [float(r) for r in self.scan(people)]
+            self.scan_pub.publish(s)
+
+    def step(self, people):
+        """Publish the world at t, wait (RTF), then move the robot by the
+        latest command over DT."""
+        self.publish(people)
+        time.sleep(DT / RTF)
+        with self.lock:
+            v, w = self.cmd
+        x, y, yaw = self.pose
+        self.pose = [x + v * math.cos(yaw) * DT, y + v * math.sin(yaw) * DT, yaw + w * DT]
+        self.t += DT
+
+
+def main():
+    data = json.load(open(sys.argv[1]))
+    out = open(sys.argv[2], "a")
+    done = set()
+    try:
+        for line in open(sys.argv[2]):
+            r = json.loads(line)
+            done.add((r["run"], r["index"]))
+    except FileNotFoundError:
+        pass
+    rclpy.init()
+    sim = Sim()
+    ex = MultiThreadedExecutor(num_threads=4)
+    ex.add_node(sim)
+    threading.Thread(target=ex.spin, daemon=True).start()
+    sim.pose = [0.0, 0.0, 0.0]
+    first = data["crossings"][0]
+    sim.set_map(data["experiments"][first["exp"]])
+    # Let Nav2 come up on the clock.
+    while not sim.nav.wait_for_server(timeout_sec=0.0):
+        sim.step([])
+    for _ in range(40):
+        sim.step([])
+    exp_now = first["exp"]
+    for c in data["crossings"]:
+        if (c["run"], c["index"]) in done:
+            continue
+        if c["exp"] != exp_now:
+            sim.set_map(data["experiments"][c["exp"]])
+            exp_now = c["exp"]
+        sx, sy = map(float, c["start"])
+        gx, gy = map(float, c["goal"])
+        sim.pose = [sx, sy, math.atan2(gy - sy, gx - sx)]
+        with sim.lock:
+            sim.cmd = (0.0, 0.0)
+        frames = c["people"]
+        # Settle: the people as at the start, costmaps cleared.
+        for cl in sim.clear:
+            cl.call_async(ClearEntireCostmap.Request())
+        for _ in range(20):
+            sim.step(frames[0])
+        goal = NavigateToPose.Goal()
+        goal.pose = PoseStamped()
+        goal.pose.header.frame_id = "map"
+        goal.pose.header.stamp = stamp(sim.t)
+        goal.pose.pose.position.x = gx
+        goal.pose.pose.position.y = gy
+        yaw = math.atan2(gy - sy, gx - sx)
+        goal.pose.pose.orientation.z = math.sin(yaw / 2)
+        goal.pose.pose.orientation.w = math.cos(yaw / 2)
+        fut = sim.nav.send_goal_async(goal)
+        while not fut.done():
+            sim.step(frames[0])
+        handle = fut.result()
+        result_fut = handle.get_result_async() if handle.accepted else None
+        t0 = sim.t
+        min_clear = math.inf
+        reached = False
+        status = None
+        while sim.t - t0 < MAX_S:
+            k = min(int(round((sim.t - t0) / 0.1)), len(frames) - 1)
+            people = frames[k]
+            x, y, _ = sim.pose
+            for p in people:
+                min_clear = min(min_clear, math.hypot(p[0] - x, p[1] - y) - ROBOT_R - PED_R)
+            if math.hypot(gx - x, gy - y) <= GOAL_TOL:
+                reached = True
+                break
+            if result_fut is not None and result_fut.done():
+                status = result_fut.result().status
+                if status != GoalStatus.STATUS_SUCCEEDED:
+                    break
+            sim.step(people)
+        elapsed = sim.t - t0
+        if result_fut is not None and not result_fut.done():
+            handle.cancel_goal_async()
+        with sim.lock:
+            sim.cmd = (0.0, 0.0)
+        for _ in range(10):
+            sim.step([])
+        r = {
+            "run": c["run"],
+            "index": c["index"],
+            "collided": min_clear <= 0.0,
+            "reached": reached,
+            "time_s": round(elapsed if reached else MAX_S, 2),
+            "min_clear_m": round(min_clear, 3),
+            "accepted": bool(handle.accepted),
+            "status": status,
+        }
+        out.write(json.dumps(r) + "\n")
+        out.flush()
+        print(json.dumps(r), flush=True)
+    rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
