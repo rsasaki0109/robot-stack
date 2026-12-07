@@ -19,6 +19,8 @@
 //! # draw one:
 //! cargo run --release --example thor_replay --features navigation -- \
 //!     data/thor thor.gif Exp_1_run_3 7
+//! # the Nav2-style navigator (costmap, A*, DWA) on the left instead:
+//! cargo run --release --example thor_replay --features navigation -- data/thor --nav2
 //! ```
 
 #[path = "support/thor.rs"]
@@ -52,6 +54,8 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// One model's crossing: the trace, and how it went.
 struct Replay {
+    /// "static", "cv" or "nav2".
+    kind: &'static str,
     trace: Vec<Step>,
     reached: bool,
     time_s: f64,
@@ -80,7 +84,10 @@ impl Replay {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let all: Vec<String> = std::env::args().collect();
+    // --nav2: the Nav2-style navigator on the left instead of `static`.
+    let nav2 = all.iter().any(|a| a == "--nav2");
+    let args: Vec<String> = all.into_iter().filter(|a| a != "--nav2").collect();
     let data = args.get(1).map_or("data/thor", String::as_str);
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -97,25 +104,32 @@ fn main() {
             .filter(|(n, _)| n.starts_with(exp))
             .map(|(_, r)| r)
             .collect();
-        room(&free_space(&of_exp))
+        let free = free_space(&of_exp);
+        let (map, corners) = room(&free);
+        (map, corners, free)
     };
     let Some(out) = args.get(2) else {
         // List the crossings where only the costmap model collided.
         for exp in ["Exp_1", "Exp_2", "Exp_3"] {
-            let (map, corners) = setting(exp);
+            let (map, corners, free) = setting(exp);
             for (name, run) in runs.iter().filter(|(n, _)| n.starts_with(exp)) {
                 let jobs = crossings(run, &corners, PER_RUN);
                 let results: Vec<String> = std::thread::scope(|sc| {
                     let handles: Vec<_> = jobs
                         .iter()
                         .map(|&(i, t0, s, g)| {
-                            let map = &map;
+                            let (map, free) = (&map, &free);
                             sc.spawn(move || {
-                                let st = episode(run, map, true, t0, s, g);
+                                let st = if nav2 {
+                                    thor::episode_nav2(run, free, None, t0, s, g)
+                                } else {
+                                    episode(run, map, true, t0, s, g)
+                                };
                                 let cv = episode(run, map, false, t0, s, g);
                                 (st.0 && !cv.0 && cv.1).then(|| {
                                     format!(
-                                        "{name} {i}: static hit (min clear {:.2} m), cv clear {:.2} m in {:.1} s",
+                                        "{name} {i}: {} hit (min clear {:.2} m), cv clear {:.2} m in {:.1} s",
+                                        if nav2 { "nav2" } else { "static" },
                                         st.3, cv.3, cv.2
                                     )
                                 })
@@ -138,26 +152,38 @@ fn main() {
     let index: usize = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(7);
     let run = &runs.iter().find(|(n, _)| *n == name).expect("run name").1;
     let exp = &name[..5];
-    let (map, corners) = setting(exp);
+    let (map, corners, free) = setting(exp);
     let (_, t0, start, goal) = crossings(run, &corners, PER_RUN)
         .into_iter()
         .find(|c| c.0 == index)
         .expect("crossing index");
-    let replay = |still: bool| {
+    let replay = |kind: &'static str| {
         let mut trace = Vec::new();
-        let (collided, reached, time_s, clear) =
-            thor::episode_traced(run, &map, still, None, t0, start, goal, &mut trace);
+        let (collided, reached, time_s, clear) = if kind == "nav2" {
+            thor::episode_nav2_traced(run, &free, None, t0, start, goal, &mut trace)
+        } else {
+            thor::episode_traced(
+                run,
+                &map,
+                kind == "static",
+                None,
+                t0,
+                start,
+                goal,
+                &mut trace,
+            )
+        };
         println!(
-            "{}: collided {collided}, reached {reached} in {time_s:.1} s, min clearance {clear:.2} m",
-            if still { "static" } else { "cv" }
+            "{kind}: collided {collided}, reached {reached} in {time_s:.1} s, min clearance {clear:.2} m"
         );
         Replay {
+            kind,
             trace,
             reached,
             time_s,
         }
     };
-    let models = [replay(true), replay(false)];
+    let models = [replay(if nav2 { "nav2" } else { "static" }), replay("cv")];
     let end = models.iter().map(|m| m.end_s(t0)).fold(t0, f64::max) + 2.0;
     let frames: Vec<Vec<u8>> = (0..)
         .map(|k| t0 + FRAME_DT_S * f64::from(k))
@@ -253,7 +279,7 @@ fn frame(
                     .filter(|s| s.t_s <= step.t_s + 3.0)
                     .map(|s| v.px(s.position_m))
                     .collect();
-                if panel == 0 {
+                if model.kind != "cv" {
                     // Standing still: the space it keeps clear, as now.
                     if let Some(p) = pts.first() {
                         cv.ring(
@@ -323,7 +349,9 @@ fn frame(
                     .iter()
                     .any(|p| p.truncate().distance(at.truncate()) < COLLIDE_M)
             });
-        let (title, sub, title_c) = if panel == 0 {
+        let (title, sub, title_c) = if model.kind == "nav2" {
+            ("NAV2-STYLE", "COSTMAP+A*+DWA. RED: PEOPLE AS SEEN NOW", RED)
+        } else if model.kind == "static" {
             (
                 "PEOPLE AS OBSTACLES",
                 "RED: KEPT CLEAR AS IF THEY STOOD STILL (COSTMAP)",
@@ -357,8 +385,13 @@ fn frame(
         12,
         8,
         &format!(
-            "THOR: A LAB, PEOPLE BY MOTION CAPTURE ({}), ONE CROSSING, SAME PLANNER",
-            name.replace('_', " ").to_ascii_uppercase()
+            "THOR: A LAB, PEOPLE BY MOTION CAPTURE ({}), ONE CROSSING{}",
+            name.replace('_', " ").to_ascii_uppercase(),
+            if models[0].kind == "nav2" {
+                ""
+            } else {
+                ", SAME PLANNER"
+            }
         ),
         [0.75; 3],
         1,

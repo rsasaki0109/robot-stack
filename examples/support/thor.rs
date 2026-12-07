@@ -504,6 +504,21 @@ pub(crate) fn episode_nav2(
     start: DVec3,
     goal: DVec3,
 ) -> (bool, bool, f64, f64) {
+    episode_nav2_traced(run, free, reaction, t0, start, goal, &mut Vec::new())
+}
+
+/// [`episode_nav2`], recording every control step in `trace`: where the
+/// robot goes over it, then its global path, and the people as its costmap
+/// has them (standing where they were seen).
+pub(crate) fn episode_nav2_traced(
+    run: &Run,
+    free: &HashSet<(i64, i64)>,
+    reaction: Option<Reaction>,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+    trace: &mut Vec<Step>,
+) -> (bool, bool, f64, f64) {
     use robot_stack::navigation::planar::{
         plan_path, Costmap, CostmapConfig, DwaConfig, DwaOutcome, DwaPlanner, GlobalPlannerConfig,
         OccupancyGrid, Path2d, Pose2d, VelocityCommand2d,
@@ -642,8 +657,47 @@ pub(crate) fn episode_nav2(
             pose.y_m + cmd.linear_m_s * pose.yaw_rad.sin() * dt,
             pose.yaw_rad + cmd.angular_rad_s * dt,
         );
-        t += dt;
         let q = DVec3::new(pose.x_m, pose.y_m, start.z);
+        let mut plan = vec![(t, at), (t + dt, q)];
+        if let Some(p) = &path {
+            let mut d = 0.0;
+            let mut last = q;
+            for w in p.waypoints() {
+                let pt = DVec3::new(w.x_m, w.y_m, start.z);
+                d += last.distance(pt);
+                last = pt;
+                plan.push((t + dt + d, pt));
+            }
+        }
+        trace.push(Step {
+            t_s: t,
+            at,
+            plan,
+            forecast: ForecastSet {
+                created_at_s: t,
+                horizon_s: 0.0,
+                agents: people
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| AgentForecast {
+                        agent_id: i as u64,
+                        radius_m: PED_RADIUS_M,
+                        half_height_m: 0.0,
+                        sigma0_m: 0.0,
+                        sigma_growth_mps: 0.0,
+                        modes: vec![TrajectoryMode {
+                            probability: 1.0,
+                            states: vec![TimedState {
+                                t_s: t,
+                                position_m: *p,
+                                velocity_mps: DVec3::ZERO,
+                            }],
+                        }],
+                    })
+                    .collect(),
+            },
+        });
+        t += dt;
         people = match &reaction {
             Some(r) => offsets.step(run, r, q, t, dt),
             None => run.present(t),

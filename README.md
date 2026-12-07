@@ -36,7 +36,7 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 <td><b>When the map is wrong.</b> The door is shut: the same words again, to the next bedroom upstairs. A costmap robot spins at the door.</td>
 </tr>
 <tr>
-<td width="50%"><a href="#benchmark-a-costmaps-obstacles-or-a-forecast-indoors-thör"><img src="docs/media/thor_replay.gif" width="100%" alt="The same real crossing with people as still obstacles and with a forecast"></a></td>
+<td width="50%"><a href="#a-nav2-style-navigator"><img src="docs/media/thor_nav2.gif" width="100%" alt="The same real crossing with a Nav2-style navigator and with a forecast"></a></td>
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_crawl.gif" width="100%" alt="A Go2 crouching under a table-tennis table while two people play"></a></td>
 </tr>
 <tr>
@@ -286,7 +286,19 @@ walls and every person as a disc, cleared and marked again every 0.2 s,
 inflated 0.5 m; A* replanning the global path every 1 s; DWA (as DWB:
 1.7 s rollouts, scored by heading, clearance, speed and path) choosing a
 velocity every 0.1 s for a differential-drive base at up to 1 m/s; with no
-path or no admissible velocity, it stops. Same 208 crossings
+path or no admissible velocity, it stops.
+
+<p align="center"><img src="docs/media/thor_nav2.gif" width="100%" alt="The same THÖR crossing as above: the Nav2-style navigator drives straight on towards the goal as the group walks into its way and is in contact at 3.4 s; the forecast one swings behind the group and arrives without contact"></p>
+
+The crossing above (`thor_replay --nav2`, Exp 1 run 3, crossing 7): each
+0.2 s the costmap has the group where it is (red rings), clear of the
+straight way to the goal, so A* and DWA keep driving on it; the group
+walks into it and the robot is in contact at 3.4 s, arriving at 6.1 s.
+The forecast one swings behind them and arrives at 4.8 s, 0.39 m clear at
+the closest. In every one of the 76 crossings where only the Nav2-style
+navigator collided, the forecast one arrived.
+
+Same 208 crossings
 ([output](results/thor_crossing_16_nav2.txt),
 [with people who step aside](results/thor_crossing_16_nav2_react.txt)):
 
