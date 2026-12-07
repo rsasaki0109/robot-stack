@@ -510,6 +510,7 @@ pub(crate) fn episode_nav2(
 /// [`episode_nav2`], recording every control step in `trace`: where the
 /// robot goes over it, then its global path, and the people as its costmap
 /// has them (standing where they were seen).
+#[allow(clippy::too_many_lines)]
 pub(crate) fn episode_nav2_traced(
     run: &Run,
     free: &HashSet<(i64, i64)>,
