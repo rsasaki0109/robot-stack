@@ -170,43 +170,48 @@ A robot (radius 0.25 m, up to 1.0 m/s) crosses each ETH/UCY scene 10 m
 across the main pedestrian flow, through the **recorded** pedestrians. Every
 0.4 s it replans with the navigation pipeline on a forecast made from the
 last 3.2 s of observations only, then executes 0.4 s of the plan against what
-the pedestrians really did. A collision is any moment closer than 0.5 m
-(robot + pedestrian radii). Same planner, four world models; the learned
-forecaster on each scene is the one trained without that scene. 40 crossings
-per scene, 200 per model ([full output](results/crowd_crossing_40.txt); an
-earlier 12-per-scene run is in [results/crowd_crossing_12.txt](results/crowd_crossing_12.txt)):
+the pedestrians really did; with no certified plan it takes the least risky
+one (`SpaceTimeAstar::plan_least_risk`) rather than standing still. A
+collision is any moment closer than 0.5 m (robot + pedestrian radii). Same
+planner, four world models; the learned forecaster on each scene is the one
+trained without that scene. Beside them, the Nav2-style navigator of the
+THÖR benchmark (`support/nav2.rs`: costmap of people as seen now, A*, DWA).
+40 crossings per scene, 200 per model ([full output](results/crowd_crossing_40.txt)):
 
-| world model | collisions, all scenes (95 % CI) | collisions, without UNIV (95 % CI) | reached goal (without UNIV) | mean time (without UNIV) |
+| navigator / world model | collisions, all scenes (95 % CI) | collisions, without UNIV (95 % CI) | reached goal (all) | mean time (without UNIV) |
 |---|---:|---:|---:|---:|
+| Nav2-style (costmap, A*, DWA) | 46.5 % (39.7-53.4) | 38.1 % (31.0-45.8) | 99 % | 12.2 s |
 | snapshot (nothing moves) | 57.5 % (50.6-64.1) | 46.9 % (39.3-54.6) | 100 % | 10.0 s |
-| constant velocity | 30.0 % (24.1-36.7) | 12.5 % (8.2-18.5) | 95 % | 13.5 s |
-| learned | 28.5 % (22.7-35.1) | 10.6 % (6.7-16.4) | 92 % | 14.9 s |
-| learned 70 % + constant velocity 30 % | 28.0 % (22.2-34.6) | 10.0 % (6.2-15.6) | 92 % | 14.7 s |
+| constant velocity | 16.5 % (12.0-22.3) | 6.2 % (3.4-11.1) | 99 % | 11.3 s |
+| learned | 15.5 % (11.1-21.2) | 7.5 % (4.3-12.7) | 100 % | 11.6 s |
+| learned 70 % + constant velocity 30 % | **12.5 % (8.6-17.8)** | **5.6 % (3.0-10.3)** | 100 % | 11.6 s |
 
 The same crossings run under every model, so collisions are compared pairwise
 (exact McNemar test on the crossings where only one of the two collided):
 
 | comparison | only the first collided | only the second collided | p |
 |---|---:|---:|---:|
-| constant velocity vs snapshot | 4 | 59 | < 0.0001 |
-| learned vs snapshot | 3 | 61 | < 0.0001 |
-| learned vs constant velocity | 4 | 7 | 0.55 |
-| blend vs constant velocity | 1 | 5 | 0.22 |
+| constant velocity vs Nav2-style | 4 | 64 | < 0.0001 |
+| Nav2-style vs snapshot | 7 | 29 | 0.0003 |
+| constant velocity vs snapshot | 2 | 84 | < 0.0001 |
+| learned vs constant velocity | 6 | 8 | 0.79 |
+| blend vs constant velocity | 3 | 11 | 0.057 |
 
-- **Planning on a forecast is what matters:** it cuts collisions from 47 % to
-  10-13 % outside UNIV, decisively.
+- **Planning on a forecast is what matters:** a Nav2-style navigator, reacting
+  to where people are every 0.1 s, collides in 38 % of the crossings outside
+  UNIV; the same crossings planned on a constant-velocity forecast, in 6 %.
+- **UNIV, the dense crowd,** used to defeat every model (every crossing a
+  collision: the robot found no certified plan, waited, and was walked into;
+  [that run](results/crowd_crossing_40_no_fallback.txt)). With the least
+  risky plan instead of waiting: Nav2-style 80 %, constant velocity 58 %,
+  learned 48 %, the blend 40 %.
 - **The learned forecaster is not (yet) measurably safer than constant
-  velocity here.** It and the blend collide slightly less and keep slightly
-  more distance, but the difference is within noise at 200 crossings, and
-  they take about 1.3 s longer per crossing. An earlier 48-crossing run
-  suggested 21 % vs 12.5 %; the larger run shows that was mostly sampling
+  velocity.** The blend collides least, mostly in UNIV, but against constant
+  velocity that is 3 to 11 crossings (p = 0.057); elsewhere they are within
   noise. This matches the forecast metrics: the learned model's most likely
-  mode is no better than constant velocity, and its extra modes mostly make
-  the robot more cautious.
-- UNIV is a dense crowd: every model collides in every crossing there (the
-  robot finds no certified plan, waits, and is walked into).
+  mode is no better than constant velocity.
 - The recorded pedestrians do not react to the robot, so some collisions
-  happen while it stands still; real people would step aside.
+  happen in ways real people would avoid.
 
 ## Benchmark: a costmap's obstacles or a forecast, indoors (THÖR)
 

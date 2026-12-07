@@ -1,0 +1,51 @@
+== eth
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot        40      42.5%   28.5-57.8  %      100%      10.0s          0.51m
+  cv              40      27.5%   16.1-42.8  %      100%      12.9s          0.69m
+  learned         40      22.5%   12.3-37.5  %      100%      13.4s          0.75m
+  blend           40      22.5%   12.3-37.5  %      100%      13.4s          0.75m
+== hotel
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot        40      42.5%   28.5-57.8  %      100%      10.0s          0.65m
+  cv              40      15.0%    7.1-29.1  %       98%      13.4s          0.97m
+  learned         40      15.0%    7.1-29.1  %       95%      14.7s          0.99m
+  blend           40      12.5%    5.5-26.1  %       95%      14.7s          0.98m
+== univ
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot        40     100.0%   91.2-100.0 %      100%      10.0s         -0.39m
+  cv              40     100.0%   91.2-100.0 %        0%      30.0s         -0.38m
+  learned         40     100.0%   91.2-100.0 %        0%      30.0s         -0.38m
+  blend           40     100.0%   91.2-100.0 %        0%      30.0s         -0.38m
+== zara1
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot        40      32.5%   20.1-48.0  %      100%      10.0s          0.59m
+  cv              40       0.0%    0.0-8.8   %      100%      11.8s          0.85m
+  learned         40       0.0%    0.0-8.8   %      100%      13.5s          0.84m
+  blend           40       0.0%    0.0-8.8   %      100%      12.9s          0.89m
+== zara2
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot        40      70.0%   54.6-81.9  %      100%      10.0s         -0.01m
+  cv              40       7.5%    2.6-19.9  %       82%      16.1s          0.63m
+  learned         40       5.0%    1.4-16.5  %       75%      17.8s          0.81m
+  blend           40       5.0%    1.4-16.5  %       75%      17.8s          0.79m
+== all
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot       200      57.5%   50.6-64.1  %      100%      10.0s          0.27m
+  cv             200      30.0%   24.1-36.7  %       76%      16.8s          0.55m
+  learned        200      28.5%   22.7-35.1  %       74%      17.9s          0.60m
+  blend          200      28.0%   22.2-34.6  %       74%      17.8s          0.61m
+== all but univ
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  snapshot       160      46.9%   39.3-54.6  %      100%      10.0s          0.44m
+  cv             160      12.5%    8.2-18.5  %       95%      13.5s          0.78m
+  learned        160      10.6%    6.7-16.4  %       92%      14.9s          0.85m
+  blend          160      10.0%    6.2-15.6  %       92%      14.7s          0.85m
+== paired collision comparisons (same crossings; exact McNemar test)
+  all                cv vs snapshot: only cv collided   4, only snapshot collided  59, p = 0.0000
+  all           learned vs snapshot: only learned collided   3, only snapshot collided  61, p = 0.0000
+  all           learned vs cv      : only learned collided   4, only cv collided   7, p = 0.5488
+  all             blend vs cv      : only blend collided   1, only cv collided   5, p = 0.2188
+  all but univ       cv vs snapshot: only cv collided   4, only snapshot collided  59, p = 0.0000
+  all but univ  learned vs snapshot: only learned collided   3, only snapshot collided  61, p = 0.0000
+  all but univ  learned vs cv      : only learned collided   4, only cv collided   7, p = 0.5488
+  all but univ    blend vs cv      : only blend collided   1, only cv collided   5, p = 0.2188
