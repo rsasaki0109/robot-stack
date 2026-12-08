@@ -39,7 +39,7 @@ def main():
         by["nav2-" + name] = {(r["run"], r["index"]): r for r in map(json.loads, open(path))}
     keys = set.intersection(*(set(v) for v in by.values()))
     print(f"{len(keys)} crossings in common")
-    print(f"  {'method':<12} {'collisions':>10} {'95% CI':>14} {'reached':>8} {'mean time':>10} {'mean min clear':>15}")
+    print(f"  {'method':<18} {'collisions':>10} {'95% CI':>14} {'reached':>8} {'mean time':>10} {'mean min clear':>15}")
     for m, rows in by.items():
         rs = [rows[k] for k in keys]
         n = len(rs)
@@ -49,7 +49,7 @@ def main():
         time = sum(r["time_s"] for r in rs) / n
         clear = sum(min(r["min_clear_m"], 5.0) for r in rs) / n
         print(
-            f"  {m:<12} {100 * hit / n:>9.1f}% {100 * lo:>5.1f}-{100 * hi:>5.1f} % "
+            f"  {m:<18} {100 * hit / n:>9.1f}% {100 * lo:>5.1f}-{100 * hi:>5.1f} % "
             f"{100 * reached / n:>7.0f}% {time:>9.1f}s {clear:>14.2f}m"
         )
     names = list(by)

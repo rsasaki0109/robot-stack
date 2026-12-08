@@ -376,10 +376,32 @@ forecast one in 0 (p < 0.0001); with MPPI, 91 and 0.** Real Nav2 does no
 better than our Nav2-style reimplementation or our planner on a costmap's
 view (DWB against `static`: 25 and 21, p = 0.66). Its costmap and
 controllers see people as they are now, so it fails the same way.
-`scripts/nav2_compare.py` pairs the runs. Caveats: one parameter set per
-controller and no tuning; MPPI at the bringup defaults is slow here
-(17.7 s against 10.3 s for DWB, the robot stood still 0.5 s per crossing on
-average), and neither moved through the crowd as fast as ours.
+`scripts/nav2_compare.py` pairs the runs.
+
+More caution does not help Nav2 either. Each setting below ran all 208
+crossings ([output](results/thor_crossing_16_nav2_real_tuning.txt)).
+"Cautious" is a 1.0 m inflation radius instead of 0.7 m and a cost scaling
+factor of 2 instead of 3, in both costmaps, with the local costmap updated
+at 10 Hz instead of 5 Hz. It also weights the obstacle critic more heavily:
+DWB's `BaseObstacle.scale` goes from 0.02 to 0.2 and MPPI's `CostCritic`
+weight from 3.81 to 10. The flags are in `scripts/nav2_thor_params.py`.
+
+| Nav2 setting | collisions (95 % CI) | reached goal | mean time | only Nav2 collided / only the forecast |
+|---|---:|---:|---:|---:|
+| DWB, defaults (above) | 31.2 % (25.3-37.8) | 97 % | 10.3 s | 54 / 0 |
+| DWB, cautious | 34.6 % (28.5-41.3) | 98 % | 10.8 s | 61 / 0 |
+| DWB, cautious, 0.6 m/s | 44.2 % (37.6-51.0) | 95 % | 15.5 s | 81 / 0 |
+| MPPI, defaults (above) | 49.0 % (42.3-55.8) | 98 % | 17.7 s | 91 / 0 |
+| MPPI, cautious | 50.0 % (43.3-56.7) | 99 % | 19.0 s | 93 / 0 |
+| MPPI, cautious, 0.6 m/s | 49.5 % (42.8-56.3) | 98 % | 19.1 s | 92 / 0 |
+| **forecast** | **5.3 % (3.0-9.2)** | 100 % | 7.6 s | |
+
+No setting is better than the defaults. Driving slower makes DWB worse
+(44.2 % against 31.2 %, p = 0.0009), because it stays longer among people
+who walk into it. A bigger margin around where people are now does not
+keep the robot out of where they will be. Caveats: MPPI is slow on these
+crossings (17-19 s against 10 s for DWB), and none of these settings
+crosses as fast as ours.
 
 ### Knowing where people go does not help here (yet)
 
