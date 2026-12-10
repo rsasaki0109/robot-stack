@@ -49,6 +49,15 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .and_then(|s| s.parse().ok())
         .unwrap_or(0.35);
+    let flag = |name: &str, default: f64| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(default)
+    };
+    let speed = flag("--speed", 1.0);
+    let lead = flag("--lead", 0.0);
     let exp = &name[..5];
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -114,6 +123,11 @@ fn main() {
         let v: serde_json::Value = serde_json::from_str(&line).expect("json line");
         let f = |k: &str| v[k].as_f64().expect("number");
         let (t, o) = (f("t"), DVec3::new(f("x"), f("y"), 0.0));
+        let vel = DVec3::new(
+            v["vx"].as_f64().unwrap_or(0.0),
+            v["vy"].as_f64().unwrap_or(0.0),
+            0.0,
+        );
         let n = laser.beams;
         let wall: Vec<f64> = (0..n)
             .map(|k| {
@@ -146,13 +160,13 @@ fn main() {
                 forecast: Arc::new(forecast_from_tracks(&senses.snapshots, t, 6.0, &config)),
                 // The planner's map is one cell high; plan at its middle, as
                 // the crossing's start and goal are.
-                start_m: DVec3::new(o.x, o.y, goal.z),
-                start_t_s: t,
+                start_m: DVec3::new(o.x + vel.x * lead, o.y + vel.y * lead, goal.z),
+                start_t_s: t + lead,
                 goal_m: goal,
                 goal_tolerance_m: 0.4,
                 robot_radius_m: radius,
                 limits: KinematicLimits {
-                    max_speed_mps: 1.0,
+                    max_speed_mps: speed,
                     max_vertical_speed_mps: 0.0,
                 },
                 risk_threshold: 0.05,

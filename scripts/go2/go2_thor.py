@@ -55,7 +55,9 @@ RANGE = 8.0
 LASER_Z = 0.5
 NOISE = 0.02
 SCAN_DT = 0.1
-PLAN_EVERY = 4
+PLAN_EVERY = int(os.environ.get("GO2_PLAN_EVERY", "4"))
+KP = float(os.environ.get("GO2_KP", "1.0"))
+VY_MAX = float(os.environ.get("GO2_VY", "0.4"))
 FRAME_DT = 0.4  # THÖR track spacing
 MAX_PEOPLE = 16
 DEBUG = bool(os.environ.get("GO2_DEBUG"))
@@ -173,7 +175,8 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
     mujoco.mj_forward(m, d)
 
     brain = subprocess.Popen(
-        [BRAIN, DATA, c["run"], str(c["index"]), "--radius", os.environ.get("GO2_RADIUS", "0.35")],
+        [BRAIN, DATA, c["run"], str(c["index"]), "--radius", os.environ.get("GO2_RADIUS", "0.35")]
+        + os.environ.get("GO2_BRAIN_ARGS", "").split(),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -212,6 +215,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
         r = np.where(dist < 0, RANGE, dist) + rng.normal(0, NOISE, BEAMS)
         r = np.clip(r, 0.0, RANGE)
         msg = {"t": t, "x": float(d.qpos[0]), "y": float(d.qpos[1]),
+               "vx": float(d.qvel[0]), "vy": float(d.qvel[1]),
                "ranges": [round(float(x), 3) for x in r], "plan": want_plan}
         brain.stdin.write(json.dumps(msg) + "\n")
         brain.stdin.flush()
@@ -257,7 +261,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             if plan:
                 pd = plan_at(plan, t)
                 ff = (plan_at(plan, t + 0.1) - pd) / 0.1
-                vw = ff + 1.0 * (pd - np.array([x, y]))
+                vw = ff + KP * (pd - np.array([x, y]))
             else:
                 ff = vw = np.zeros(2)
             speed = np.linalg.norm(vw)
@@ -266,7 +270,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             c_, s_ = math.cos(yaw), math.sin(yaw)
             vx, vy = c_ * vw[0] + s_ * vw[1], -s_ * vw[0] + c_ * vw[1]
             # What the trot was tested to follow.
-            vx, vy = max(-0.3, min(1.0, vx)), max(-0.4, min(0.4, vy))
+            vx, vy = max(-0.3, min(1.0, vx)), max(-VY_MAX, min(VY_MAX, vy))
             # Face where the plan is in 1 s when that is some way off; the
             # plan's own steps turn every 0.1 s, and the Go2 walks sideways
             # and back as well as forward.
@@ -326,6 +330,11 @@ def main():
         frames_dir = args[i + 1]
         del args[i : i + 2]
     export, DATA, menagerie, out_path = args[:4]
+    shard = None
+    if "--shard" in args:
+        i = args.index("--shard")
+        shard = tuple(int(v) for v in args[i + 1].split("/"))
+        del args[i : i + 2]
     only = (args[4], int(args[5])) if len(args) >= 6 else None
     data = json.load(open(export))
     done = set()
@@ -335,7 +344,9 @@ def main():
             done.add((r["run"], r["index"]))
     tracks_by_run = {}
     with open(out_path, "a") as out:
-        for c in data["crossings"]:
+        for k, c in enumerate(data["crossings"]):
+            if shard and k % shard[1] != shard[0]:
+                continue
             key = (c["run"], c["index"])
             if key in done or (only and key != only):
                 continue
