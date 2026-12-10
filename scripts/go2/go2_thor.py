@@ -27,7 +27,14 @@ own laser: the body here, the brain in Rust (`examples/go2_brain.rs`).
     git clone --depth 1 https://github.com/google-deepmind/mujoco_menagerie
     pip install mujoco numpy
     python3 scripts/go2/go2_thor.py thor_crossings.json data/thor \\
-        mujoco_menagerie/unitree_go2 out.jsonl [RUN INDEX] [--frames DIR]
+        mujoco_menagerie/unitree_go2 out.jsonl [RUN INDEX] [--frames DIR] [--shard K/N]
+
+Variants (environment): GO2_REACT=1 people step aside (`react.py`);
+GO2_SHIELD=1 a safety layer on the tracks (GO2_SHIELD_M, GO2_SHIELD_H);
+GO2_IDEAL=TAU a point with no legs reaching the commanded velocity in TAU s;
+GO2_SEED laser noise; GO2_PLAN_EVERY scans per plan; GO2_KP, GO2_VY, GO2_TAU
+the follower; GO2_READY=1 trot in place before setting off; GO2_RADIUS and
+GO2_BRAIN_ARGS (`--speed`, `--lead`) the brain.
 """
 
 import json

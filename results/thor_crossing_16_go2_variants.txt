@@ -1,0 +1,28 @@
+variant                     n  collisions  contact  falls  reached   time
+go2                       624       15.4%    17.5%   7.4%    92.6%  10.7s
+go2+react                 624       10.3%    13.9%   1.9%    98.1%  11.0s
+go2+shield                624       14.6%    16.5%   6.7%    93.3%  10.7s
+point_r25                 208        6.2%     0.0%   0.0%   100.0%   7.6s
+point_lag0.3_r25          208       10.1%     0.0%   0.0%   100.0%   8.4s
+point_r35                 208        5.8%     0.0%   0.0%   100.0%   7.9s
+point_lag0.3_r35          208       12.0%     0.0%   0.0%   100.0%   8.8s
+point_lag0.3_r35+shield   208        9.6%     0.0%   0.0%   100.0%   8.9s
+point_r25+react           208        5.3%     0.0%   0.0%   100.0%   7.7s
+go2:replan_0.1s           208       13.5%    16.3%   6.7%    93.3%  10.7s
+go2:replan_0.2s           208       13.9%    17.3%   8.2%    91.8%  10.7s
+go2:kp2                   208       18.8%    20.2%   7.2%    92.8%  11.1s
+go2:vy0.6                 208       15.4%    17.8%   7.2%    92.8%  10.7s
+go2:speed0.8              208       15.4%    18.8%   7.2%    92.8%  12.4s
+go2:r0.40                 208       15.4%    18.3%   7.2%    92.8%  11.3s
+go2:trot_ready            208       16.8%    18.8%   7.2%    92.3%  10.8s
+go2:lead0.2               208       16.8%    19.2%   8.7%    91.3%  10.8s
+go2:ready+lead0.2         208       15.9%    17.3%   5.3%    94.2%  11.0s
+go2:follow_ahead0.2       208       17.8%    20.2%   8.2%    91.8%  10.6s
+go2:follow_ahead0.35      208       17.8%    21.6%   7.2%    92.8%  10.6s
+go2+shield:margin0.25     208       13.0%    16.3%   5.8%    94.2%  11.0s
+go2+shield:horizon1.5     208       12.5%    16.3%   5.3%    94.7%  11.1s
+paired (624): only go2 collided 9, only go2+shield collided 4, exact McNemar p = 0.267
+paired (624): only go2 collided 37, only go2+react collided 5, exact McNemar p = 4.43e-07
+paired (208): only point_r35 collided 0, only point_lag0.3_r35 collided 13, exact McNemar p = 0.000244
+paired (208): only point_lag0.3_r35 collided 5, only go2 collided 8, exact McNemar p = 0.581
+paired (208): only point_lag0.3_r35 collided 5, only point_lag0.3_r35+shield collided 0, exact McNemar p = 0.0625

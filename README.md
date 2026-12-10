@@ -479,40 +479,93 @@ exchange one JSON line each way.
 
 <p align="center"><img src="docs/media/thor_go2_mujoco.gif" width="80%" alt="A Unitree Go2 in MuJoCo walks across the THÖR lab between recorded people (blue capsules). Yellow dots are its laser detections, red lines are its tracks 3 s ahead and the orange line is its plan. It lets a person pass and reaches the green goal in 8.2 s without contact"></p>
 
-The same 208 crossings
-([outcomes](results/thor_crossing_16_go2_mujoco.jsonl),
-[paired comparison](results/thor_crossing_16_go2_mujoco.txt)):
+The same 208 crossings, each three times with different laser noise
+([all runs](results/thor_crossing_16_go2_variants.jsonl),
+[summary](results/thor_crossing_16_go2_variants.txt),
+[seed 0 against Nav2](results/thor_crossing_16_go2_mujoco.txt)):
 
-| robot | collisions (95 % CI) | physical contact | falls | reached | mean time |
+| robot | collisions (3 seeds) | physical contact | falls | reached | mean time |
 |---|---:|---:|---:|---:|---:|
-| point robot, laser and tracker (`tracked` above) | 6.2 % (3.7-10.4) | | | 100 % | 7.9 s |
-| **Go2 in MuJoCo, laser and tracker** | **13.5 % (9.5-18.8)** | 16.3 % | 5.8 % | 94 % | 12.6 s |
-| *real Nav2, DWB, point robot* | *31.2 % (25.3-37.8)* | | | *97 %* | *10.3 s* |
+| point robot, laser and tracker (`tracked` above) | 6.2 % | | | 100 % | 7.9 s |
+| **Go2 in MuJoCo, laser and tracker** | **15.4 %** (13.5, 16.3, 16.3) | 17.5 % | 7.4 % | 93 % | 10.7 s |
+| *real Nav2, DWB, point robot* | *31.2 %* | | | *97 %* | *10.3 s* |
 
-**With legs, it still collides less than half as often as Nav2 does
-without them.** In the paired comparison, Nav2 with DWB was the only one to
-collide in 40 crossings and the Go2 in 3 (p = 3e-9).
+The mean time is over the crossings that arrived.
 
-**But the body costs safety.** Against the point robot on the same senses,
-the Go2 collided in 17 crossings the point robot did not, and the point
-robot in none the Go2 did not (p = 7e-4). The plan is the same kind; the
-body cannot follow it as closely:
+**With legs, it still collides about half as often as Nav2 does without
+them.** In the paired comparison on seed 0, Nav2 with DWB was the only one
+to collide in 40 crossings and the Go2 in 3 (p = 3e-9).
 
-- The trot lags the plan by 0.2-0.5 m.
-- It turns before it walks.
-- Its 0.7 m body needs more room.
-- It is 4.7 s slower per crossing, which leaves it among people longer.
+#### What the body costs
 
-All 12 falls came from a person walking into it; it never fell on its own.
+The same brain also drives a point with no legs that moves as commanded,
+either at once or reaching the commanded velocity with a 0.3 s time
+constant, about as fast as the trot does. Its laser, people and scoring
+are the same as the Go2's (`GO2_IDEAL`).
+
+| body | collisions |
+|---|---:|
+| point, at once (the point robot again, here in MuJoCo) | 6.2 % |
+| point, at once, planned 0.35 m wide as for the Go2 | 5.8 % |
+| point, 0.3 s to speed | 12.0 % |
+| Go2 (seed 0, same noise) | 13.5 % |
+
+**Most of the cost is the time to change speed, not the legs.** The
+lagging point collided in 13 crossings that the instant point did not, and
+the reverse never happened (p = 2e-4). The Go2 and the lagging point do
+not differ (5 and 8 crossings, p = 0.58). The brain plans as if the robot
+could start, stop and swerve at once. Most of the Go2's extra collisions
+come in its first 2 s, setting off from standing beside someone who is
+coming its way.
+
+Nothing tried on top of that closed the gap. Each was run once on the 208
+crossings against the Go2's 13.5-16.3 % over three seeds:
+
+- **Replanning:** every scan, 13.5 %; every 0.2 s, 13.9 %.
+- **Following the plan:**
+  - a stronger position gain, 18.8 %;
+  - following it 0.2 s or 0.35 s ahead, 17.8 %;
+  - sidestepping up to 0.6 m/s, 15.4 %.
+- **Planning:**
+  - from where the body will be in 0.2 s, 16.8 %;
+  - at 0.8 m/s, 15.4 %;
+  - for a 0.4 m radius, 15.4 %.
+- **Starting:** trotting in place before setting off, 16.8 %.
+- **A safety layer:** under the plan, at the body's rate, it picks the
+  velocity nearest the plan's that keeps 0.15 m clear of every track for
+  1 s (`GO2_SHIELD`).
+  - Go2: 14.6 % over three seeds (9 crossings saved, 4 lost, p = 0.27).
+  - Lagging point: 9.6 %.
+
+What would close the gap is a planner that knows how fast the body can
+change speed. `SpaceTimeAstar` plans positions in time, not velocities.
+
+#### People who step aside
+
+With the people of `--react` (the same social force, ported to
+`scripts/go2/react.py`), the Go2 collides much less and falls far less
+often:
+
+| robot | people | collisions | falls | reached |
+|---|---|---:|---:|---:|
+| point robot, laser and tracker | step aside | 4.8 % | | 100 % |
+| **Go2 in MuJoCo, laser and tracker** | **step aside** | **10.3 %** (9.6, 10.1, 11.1) | 1.9 % | 98 % |
+| Nav2-style navigator (above) | step aside | 19.7 % | | 100 % |
+
+Against the Go2 among recorded people, it collided in 37 fewer crossings
+and 5 more over the three seeds (p = 4e-7). The gap to the point robot
+remains.
 
 What this leaves out:
 
-- The people do not react to the robot; they walk through it, as recorded.
 - The controller is a hand-tuned trot, not a learned policy.
 - Localization is perfect.
 - The Go2 model is downloaded from MuJoCo Menagerie, not vendored.
+- The people react only through the social force: they do not see the
+  robot's body, only its centre.
 
-The top of `scripts/go2/go2_thor.py` says how to run it.
+The top of `scripts/go2/go2_thor.py` says how to run it, and its
+environment variables set the variants above.
 
 ### Knowing where people go does not help here (yet)
 
