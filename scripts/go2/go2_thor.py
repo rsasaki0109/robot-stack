@@ -273,6 +273,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
         r = np.clip(r, 0.0, RANGE)
         msg = {"t": t, "x": float(d.qpos[0]), "y": float(d.qpos[1]),
                "vx": float(d.qvel[0]), "vy": float(d.qvel[1]),
+               "yaw": yaw_of(d.qpos[3:7]),
                "ranges": [round(float(x), 3) for x in r], "plan": want_plan}
         brain.stdin.write(json.dumps(msg) + "\n")
         brain.stdin.flush()

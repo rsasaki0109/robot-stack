@@ -16,6 +16,12 @@
 //!   [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s, empty
 //!   when there is none).
 //!
+//! - **Flags:** `--radius M`, `--speed M/S`, `--lead S`; `--response S`
+//!   plans for a body that reaches each velocity with that time constant,
+//!   from the velocity it has (`"vx"`, `"vy"` in); `--limits F,S,B,T` also
+//!   for how fast it goes forward, sideways and backward (m/s) and turns
+//!   (rad/s), from its heading (`"yaw"` in).
+//!
 //! ```bash
 //! cargo run --release --example go2_brain --features navigation,perception -- \
 //!     data/thor Exp_3_run_3 3
@@ -34,33 +40,68 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
-use robot_stack::navigation::{KinematicLimits, NavProblem, SpaceTimeAstar};
+use robot_stack::navigation::{BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar};
 use sense::{Laser, Senses, Walls};
 use thor::{crossings, env_f, free_space, room, Run, CELL_M, PED_RADIUS_M, RUNS};
+
+/// The brain's flags (see the module docs).
+struct Options {
+    /// Robot radius to plan for (m).
+    radius: f64,
+    /// Planning speed limit (m/s).
+    speed: f64,
+    /// Plan from where the body will be this far ahead (s).
+    lead: f64,
+    /// The body's velocity time constant (s), for the planner to set off
+    /// in time (`SpaceTimeAstar::response_s`).
+    response: f64,
+    /// How fast the body goes forward, sideways, backward (m/s) and turns
+    /// (rad/s), for the planner (`SpaceTimeAstar::body_limits`).
+    body_limits: Option<BodyLimits>,
+}
+
+impl Options {
+    fn parse(args: &[String]) -> Self {
+        let value = |name: &str| {
+            args.iter()
+                .position(|a| a == name)
+                .and_then(|i| args.get(i + 1))
+        };
+        let flag =
+            |name: &str, default: f64| value(name).and_then(|s| s.parse().ok()).unwrap_or(default);
+        Self {
+            radius: flag("--radius", 0.35),
+            speed: flag("--speed", 1.0),
+            lead: flag("--lead", 0.0),
+            response: flag("--response", 0.0),
+            body_limits: value("--limits").map(|s| {
+                let v: Vec<f64> = s
+                    .split(',')
+                    .map(|x| x.parse().expect("--limits F,S,B,T"))
+                    .collect();
+                BodyLimits {
+                    forward_mps: v[0],
+                    sideways_mps: v[1],
+                    backward_mps: v[2],
+                    turn_rate_rps: v[3],
+                }
+            }),
+        }
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = args.get(1).map_or("data/thor", String::as_str);
     let name = args.get(2).map_or("Exp_3_run_3", String::as_str);
     let index: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(3);
-    let radius = args
-        .iter()
-        .position(|a| a == "--radius")
-        .and_then(|i| args.get(i + 1))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0.35);
-    let flag = |name: &str, default: f64| {
-        args.iter()
-            .position(|a| a == name)
-            .and_then(|i| args.get(i + 1))
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(default)
-    };
-    let speed = flag("--speed", 1.0);
-    let lead = flag("--lead", 0.0);
-    // The body's velocity time constant (s), for the planner to set off in
-    // time (`SpaceTimeAstar::response_s`).
-    let response = flag("--response", 0.0);
+    let Options {
+        radius,
+        speed,
+        lead,
+        response,
+        body_limits,
+    } = Options::parse(&args);
     let exp = &name[..5];
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -114,6 +155,7 @@ fn main() {
         max_expansions: 60_000,
         fallback_risk_weight_s: env_f("THOR_LEAST_RISK", 50.0),
         response_s: response,
+        body_limits,
         ..SpaceTimeAstar::default()
     };
     let config = TrackForecastConfig {
@@ -127,6 +169,9 @@ fn main() {
         let v: serde_json::Value = serde_json::from_str(&line).expect("json line");
         let f = |k: &str| v[k].as_f64().expect("number");
         let (t, o) = (f("t"), DVec3::new(f("x"), f("y"), 0.0));
+        let yaw = v["yaw"]
+            .as_f64()
+            .unwrap_or_else(|| (goal.y - o.y).atan2(goal.x - o.x));
         let vel = DVec3::new(
             v["vx"].as_f64().unwrap_or(0.0),
             v["vy"].as_f64().unwrap_or(0.0),
@@ -177,7 +222,7 @@ fn main() {
             };
             let plan: Vec<[f64; 3]> =
                 planner
-                    .plan_from(&problem, vel)
+                    .plan_from_pose(&problem, vel, yaw)
                     .ok()
                     .map_or_else(Vec::new, |tr| {
                         (0..=30)
