@@ -58,6 +58,9 @@ SCAN_DT = 0.1
 PLAN_EVERY = int(os.environ.get("GO2_PLAN_EVERY", "4"))
 # Trot in place while it looks before setting off, rather than stand.
 READY = os.environ.get("GO2_READY", "0") == "1"
+# Follow the plan this far ahead, for the trot's delay in reaching a speed.
+TAU = float(os.environ.get("GO2_TAU", "0"))
+SEED = int(os.environ.get("GO2_SEED", "0"))
 KP = float(os.environ.get("GO2_KP", "1.0"))
 VY_MAX = float(os.environ.get("GO2_VY", "0.4"))
 FRAME_DT = 0.4  # THÖR track spacing
@@ -190,7 +193,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
     gait = trot.Trot()
     dt = m.opt.timestep
     ids = sorted(tracks)
-    rng = np.random.default_rng(c["index"] * 1000 + sum(c["run"].encode()))
+    rng = np.random.default_rng(c["index"] * 1000 + sum(c["run"].encode()) + 7919 * SEED)
     # Walls and people only (group 4), not the robot.
     geomgroup = np.array([0, 0, 0, 0, 1, 0], dtype=np.uint8)
     angles = -math.pi + 2 * math.pi * np.arange(BEAMS) / BEAMS
@@ -261,8 +264,8 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             place_people(t)
             x, y, yaw = d.qpos[0], d.qpos[1], yaw_of(d.qpos[3:7])
             if plan:
-                pd = plan_at(plan, t)
-                ff = (plan_at(plan, t + 0.1) - pd) / 0.1
+                pd = plan_at(plan, t + TAU)
+                ff = (plan_at(plan, t + TAU + 0.1) - pd) / 0.1
                 vw = ff + KP * (pd - np.array([x, y]))
             else:
                 ff = vw = np.zeros(2)
