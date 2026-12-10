@@ -303,6 +303,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
     n_step = 0
     plan = []
     min_clear = math.inf
+    first_hit = None
     contact = False
     fell = False
     reached = False
@@ -361,6 +362,8 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             for p in present(t):
                 # Clearance as in thor_crossing: centres closer than 0.5 m collide.
                 min_clear = min(min_clear, math.hypot(p[0] - d.qpos[0], p[1] - d.qpos[1]) - COLLIDE_M)
+            if min_clear <= 0.0 and first_hit is None:
+                first_hit = t - t0
             for i in range(d.ncon if IDEAL is None else 0):
                 g1, g2 = d.contact[i].geom1, d.contact[i].geom2
                 for a, b in ((g1, g2), (g2, g1)):
@@ -388,6 +391,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
         "run": c["run"], "index": c["index"], "collided": min_clear <= 0.0, "contact": contact,
         "fell": fell, "reached": reached, "time_s": round(t - t0, 2) if reached else MAX_S,
         "min_clear_m": round(min_clear, 3),
+        "first_collision_s": None if first_hit is None else round(first_hit, 2),
     }
     if frames_dir is not None:
         os.makedirs(frames_dir, exist_ok=True)
