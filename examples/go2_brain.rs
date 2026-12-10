@@ -175,7 +175,13 @@ fn main() {
                 (0..=30)
                     .filter_map(|k| {
                         let tt = t + 0.1 * f64::from(k);
-                        tr.position_at(tt).map(|q| [tt, q.x, q.y])
+                        // Until the plan starts (`--lead`), keep going as it goes.
+                        let q = if tt < t + lead {
+                            Some(o + vel * (tt - t))
+                        } else {
+                            tr.position_at(tt)
+                        };
+                        q.map(|q| [tt, q.x, q.y])
                     })
                     .collect()
             });
