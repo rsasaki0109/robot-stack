@@ -38,6 +38,11 @@
 //!   (`support/thor.rs`, `episode_nav2`): costmap of people as seen now,
 //!   A* global path, DWA local planner, differential drive;
 //!   `NAV2_INFLATION`, `NAV2_CLEARANCE`, `NAV2_SPEED` tune it.
+//! - `tracked` (with `--tracked`, `--features navigation,perception`): the
+//!   `cv` planner on what the robot's own simulated laser sees, through a
+//!   detector and `robot-perception`'s tracker (`support/sense.rs`;
+//!   `SENSE_LEGS`, `SENSE_BEAMS`, `SENSE_RANGE_M`, `SENSE_NOISE_M` set the
+//!   laser, `SENSE_STATS` prints how well it detected).
 //! - **Planner:** with no plan under the risk threshold, the least risky
 //!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
 //!   turns that off and the robot stands where it is.
@@ -48,7 +53,7 @@
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
-//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor] [--nav2]
+//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor] [--nav2] [--tracked]
 //! ```
 
 use std::collections::BTreeMap;
@@ -57,6 +62,9 @@ use glam::DVec3;
 
 #[path = "support/nav2.rs"]
 mod nav2;
+#[cfg(feature = "perception")]
+#[path = "support/sense.rs"]
+mod sense;
 #[path = "support/thor.rs"]
 mod thor;
 
@@ -93,8 +101,12 @@ fn main() {
         methods.push("floor");
     }
     let with_nav2 = args.iter().any(|a| a == "--nav2");
+    let with_tracked = args.iter().any(|a| a == "--tracked");
     if with_nav2 {
         methods.push("nav2");
+    }
+    if with_tracked {
+        methods.push("tracked");
     }
     let methods = methods.as_slice();
     let forecast_error = args.iter().any(|a| a == "--forecast-error");
@@ -187,6 +199,9 @@ fn main() {
                                     (
                                         j,
                                         match react {
+                                            _ if m == "tracked" => {
+                                                episode_tracked(run, map, free, react, t0, s, g)
+                                            }
                                             _ if m == "nav2" => {
                                                 episode_nav2(run, free, react, t0, s, g)
                                             }
@@ -266,6 +281,12 @@ fn main() {
     }
     if with_nav2 {
         pairs.extend([("nav2", "static"), ("cv", "nav2")]);
+    }
+    if with_tracked {
+        pairs.extend([("tracked", "static"), ("tracked", "cv")]);
+        if with_nav2 {
+            pairs.push(("tracked", "nav2"));
+        }
     }
     for (a, b) in &pairs {
         let (mut only_a, mut only_b) = (0, 0);
@@ -435,6 +456,34 @@ fn forecast_errors(runs: &[(&str, Run)]) {
             .collect();
         println!("  {name:5} {}", cells.join(", "));
     }
+}
+
+/// The forecast planner on what the robot's own laser tracks
+/// (`support/sense.rs`).
+#[cfg(feature = "perception")]
+fn episode_tracked(
+    run: &Run,
+    map: &std::sync::Arc<robot_stack::navigation::VoxelGrid>,
+    free: &std::collections::HashSet<(i64, i64)>,
+    react: Option<Reaction>,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+) -> (bool, bool, f64, f64) {
+    sense::episode_sensed(run, map, free, react, t0, start, goal, &mut Vec::new())
+}
+
+#[cfg(not(feature = "perception"))]
+fn episode_tracked(
+    _: &Run,
+    _: &std::sync::Arc<robot_stack::navigation::VoxelGrid>,
+    _: &std::collections::HashSet<(i64, i64)>,
+    _: Option<Reaction>,
+    _: f64,
+    _: DVec3,
+    _: DVec3,
+) -> (bool, bool, f64, f64) {
+    panic!("--tracked needs --features navigation,perception");
 }
 
 /// Exact two-sided sign test on discordant pairs (McNemar): `b` crossings

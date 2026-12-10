@@ -36,11 +36,11 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 <td><b>When the map is wrong.</b> The door is shut: the same words again, to the next bedroom upstairs. A costmap robot spins at the door.</td>
 </tr>
 <tr>
-<td width="50%"><a href="#real-nav2-ros-2-jazzy"><img src="docs/media/thor_nav2_real.gif" width="100%" alt="One real THÖR crossing driven by real Nav2 with DWB and with MPPI, both hit by people, and by the forecast, which arrives without contact"></a></td>
+<td width="50%"><a href="#on-the-robots-own-laser-not-motion-capture"><img src="docs/media/thor_sensed.gif" width="100%" alt="One real THÖR crossing driven by real Nav2 with DWB and with MPPI, both hit by people, and by our robot on its own laser and tracker, which arrives without contact"></a></td>
 <td width="50%"><a href="https://github.com/rsasaki0109/robot-navigation"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/splat_crawl.gif" width="100%" alt="A Go2 crouching under a table-tennis table while two people play"></a></td>
 </tr>
 <tr>
-<td><b>Measured on real people.</b> THÖR, 208 crossings: real Nav2 (ROS 2 Jazzy) collides in 31 % with DWB and 49 % with MPPI, a Nav2-style navigator in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001).</td>
+<td><b>Measured on real people.</b> THÖR, 208 crossings: real Nav2 (ROS 2 Jazzy) collides in 31 % with DWB and 49 % with MPPI, a Nav2-style navigator in 41 %, the same planner on still people in 29 %, a constant-velocity forecast in 5 % (p &lt; 0.0001), and 6 % when it sees only through its own laser and tracker.</td>
 <td><b>Posture as an axis.</b> 0.44 m under a table, 0.43 m standing: the Go2 crouches; kept standing, as a 2D planner is, it has no way.</td>
 </tr>
 <tr>
@@ -402,6 +402,58 @@ who walk into it. A bigger margin around where people are now does not
 keep the robot out of where they will be. Caveats: MPPI is slow on these
 crossings (17-19 s against 10 s for DWB), and none of these settings
 crosses as fast as ours.
+
+### On the robot's own laser, not motion capture
+
+Everything above forecasts from the motion-capture tracks: no robot sees
+that well. `--tracked` (`--features navigation,perception`) gives the
+robot its own senses, the same kind of laser Nav2 had, and plans on what it
+tracks (`examples/support/sense.rs`). Collisions are scored against the
+recorded people, as above.
+
+1. **Laser:** a 2D laser on the robot, 10 scans a second. Each beam stops at
+   the first wall or person, so people hide each other.
+2. **Detector:** a beam is on a person when it ends at least 0.2 m short of
+   where the known map's walls would stop it. Neighbouring such points make
+   a cluster, and a cluster up to 1.2 m wide is one person. Two people
+   walking close together are one detection.
+3. **Tracker:** `robot-perception`'s `Cartesian3DTracker`, a constant-velocity
+   Kalman filter with track lifecycle, is fed every scan.
+4. **Forecast and plan:** `bridge::forecast_from_tracks`, then the same
+   space-time planner with the least-risk fallback.
+
+<p align="center"><img src="docs/media/thor_sensed.gif" width="100%" alt="The crossing of the real Nav2 GIF again: Nav2 with DWB and MPPI are hit by people; on the right the robot sees with its own knee-height laser (yellow hits on people's legs), tracks them, forecasts their tracks (red) and waits for the group, arriving in 8.0 s without contact"></p>
+
+The crossing of the real Nav2 GIF, with the right panel now on the robot's
+own knee-height laser. Yellow dots are its beams on people's legs; the red
+lines are where the tracker's tracks go in 3 s. It waits for the group to
+pass and arrives in 8.0 s, 0.62 m clear at the closest.
+
+Same 208 crossings, three lasers
+([default](results/thor_crossing_16_tracked_default.txt),
+[legs](results/thor_crossing_16_tracked_legs.txt),
+[harsh](results/thor_crossing_16_tracked_harsh.txt)). "Detected" is the share
+of people within 5 m with a detection within 0.5 m in a scan. No detection
+was false.
+
+| what the forecast is made from | collisions (95 % CI) | mean time | people detected | detection error |
+|---|---:|---:|---:|---:|
+| motion capture (`cv` above) | 5.3 % (3.0-9.2) | 7.6 s | all | 0 |
+| laser at body height: 360 beams, 8 m, 2 cm noise | 6.2 % (3.7-10.4) | 7.9 s | 93.8 % | 3.4 cm |
+| laser at knee height: each person is two swinging legs | 5.8 % (3.3-9.8) | 8.6 s | 98.4 % | 11 cm |
+| knee height, 180 beams, 5 m, 5 cm noise | 6.7 % (4.1-11.0) | 8.8 s | 93.8 % | 11 cm |
+| *for comparison: real Nav2, DWB, on the same kind of laser* | *31.2 %* | *10.3 s* | | |
+
+**On its own laser the robot is as safe as on motion capture.** Against the
+motion-capture `cv` it collided in 2, 2 and 3 crossings where that did not,
+and that did in 0, 1 and 0 where it did not (p ≥ 0.25). Missed and merged
+detections, noise and occlusion cost some time, up to 1.2 s per crossing,
+but not safety.
+
+What the sensing leaves out: the people are discs or pairs of discs, with
+no clutter, bags or furniture. Localization is perfect, as it was for Nav2.
+The laser is simulated from the recorded people, since a recorded laser
+would see from the recording robot's place, not ours.
 
 ### Knowing where people go does not help here (yet)
 

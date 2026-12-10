@@ -26,13 +26,21 @@
 //! cargo run --release --example thor_replay --features navigation -- \
 //!     data/thor nav2.gif Exp_3_run_3 3 --real dwb=trace_dwb/Exp_3_run_3_3.json \
 //!     --real mppi=trace_mppi/Exp_3_run_3_3.json
+//! # --tracked: the forecast on what the robot's own laser tracks
+//! # (support/sense.rs; SENSE_* set the laser) instead of the recorded tracks:
+//! cargo run --release --example thor_replay --features navigation,perception -- \
+//!     data/thor nav2.gif Exp_3_run_3 3 --real dwb=... --tracked
 //! ```
 
 #[path = "support/nav2.rs"]
 mod nav2;
+#[cfg(feature = "perception")]
+#[path = "support/sense.rs"]
+mod sense;
 #[path = "support/thor.rs"]
 mod thor;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
@@ -59,6 +67,9 @@ const ROBOT: [f32; 3] = [1.0, 0.55, 0.1];
 const GOAL: [f32; 3] = [0.15, 0.65, 0.3];
 const RED: [f32; 3] = [0.9, 0.12, 0.1];
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
+const LASER: [f32; 3] = [0.95, 0.8, 0.1];
+#[cfg(feature = "perception")]
+const WALL_HIT: [f32; 3] = [0.55, 0.5, 0.45];
 
 /// One model's crossing: the trace, and how it went.
 struct Replay {
@@ -159,6 +170,8 @@ fn main() {
     let all: Vec<String> = std::env::args().collect();
     // --nav2: the Nav2-style navigator on the left instead of `static`.
     let nav2 = all.iter().any(|a| a == "--nav2");
+    // --tracked: the forecast on the robot's own laser and tracker.
+    let tracked = all.iter().any(|a| a == "--tracked");
     // --real CONTROLLER=TRACE.json, repeated: real Nav2 runs, one panel each.
     let real: Vec<(String, String)> = all
         .windows(2)
@@ -173,7 +186,7 @@ fn main() {
     while let Some(a) = it.next() {
         if a == "--real" {
             it.next();
-        } else if a != "--nav2" {
+        } else if a != "--nav2" && a != "--tracked" {
             args.push(a);
         }
     }
@@ -250,6 +263,13 @@ fn main() {
         let mut trace = Vec::new();
         let (collided, reached, time_s, clear) = if kind == "nav2" {
             thor::episode_nav2_traced(run, &free, None, t0, start, goal, &mut trace)
+        } else if kind == "tracked" {
+            #[cfg(feature = "perception")]
+            {
+                sense::episode_sensed(run, &map, &free, None, t0, start, goal, &mut trace)
+            }
+            #[cfg(not(feature = "perception"))]
+            panic!("--tracked needs --features navigation,perception")
         } else {
             thor::episode_traced(
                 run,
@@ -279,12 +299,12 @@ fn main() {
             .map(|(c, p)| Replay::real(c, p, run, t0))
             .collect()
     };
-    models.push(replay("cv"));
+    models.push(replay(if tracked { "tracked" } else { "cv" }));
     let end = models.iter().map(|m| m.end_s(t0)).fold(t0, f64::max) + 2.0;
     let frames: Vec<Vec<u8>> = (0..)
         .map(|k| t0 + FRAME_DT_S * f64::from(k))
         .take_while(|t| *t <= end)
-        .map(|t| frame(run, &map, &models, name, t0, start, goal, t))
+        .map(|t| frame(run, &map, &free, &models, name, t0, start, goal, t))
         .collect();
     write_gif(out, &frames);
     println!("wrote {out}: {} frames", frames.len());
@@ -322,6 +342,7 @@ impl View {
 fn frame(
     run: &Run,
     map: &Arc<VoxelGrid>,
+    free: &HashSet<(i64, i64)>,
     models: &[Replay],
     name: &str,
     t0: f64,
@@ -375,7 +396,7 @@ fn frame(
                     .filter(|s| s.t_s <= step.t_s + 3.0)
                     .map(|s| v.px(s.position_m))
                     .collect();
-                if model.kind != "cv" {
+                if model.kind != "cv" && model.kind != "tracked" {
                     // Standing still: the space it keeps clear, as now.
                     if let Some(p) = pts.first() {
                         cv.ring(
@@ -398,6 +419,24 @@ fn frame(
         }
         for p in &people {
             cv.disc(v.px(*p), thor::PED_RADIUS_M * v.scale, PERSON, 1.0);
+        }
+        // The robot's laser: where its beams hit, people's in yellow.
+        if model.kind == "tracked" && !finished {
+            #[cfg(feature = "perception")]
+            {
+                let laser = sense::Laser::from_env();
+                let o = model.robot(t);
+                let vel = sense::velocities(&people, &run.present(t - 0.1), 0.1);
+                for (h, fg) in sense::hits(&laser, &sense::Walls(free), o, &people, &vel, t) {
+                    if fg {
+                        cv.disc(v.px(h), 1.6, LASER, 1.0);
+                    } else {
+                        cv.disc(v.px(h), 1.0, WALL_HIT, 0.8);
+                    }
+                }
+            }
+            #[cfg(not(feature = "perception"))]
+            let _ = free;
         }
         // Start and goal.
         let (sx, sy) = v.px(start);
@@ -449,7 +488,13 @@ fn frame(
             .kind
             .strip_prefix("real-")
             .map(|c| format!("NAV2 {}", c.to_ascii_uppercase()));
-        let (title, sub, title_c) = if let Some(t) = &real_title {
+        let (title, sub, title_c) = if model.kind == "tracked" {
+            (
+                "OURS: OWN LASER",
+                "YELLOW: LASER ON PEOPLE. RED: TRACKED, IN 3 S",
+                WHITE,
+            )
+        } else if let Some(t) = &real_title {
             (t.as_str(), "ROS 2 NAV2. RED: PEOPLE AS SEEN NOW", RED)
         } else if model.kind == "nav2" {
             ("NAV2-STYLE", "COSTMAP+A*+DWA. RED: PEOPLE AS SEEN NOW", RED)
@@ -634,7 +679,7 @@ fn write_gif(path: &str, images: &[Vec<u8>]) {
                 .flat_map(|c| [c[0], c[1], c[2], 255])
         })
         .collect();
-    for c in [ROBOT, RED, GOAL, PERSON, WHITE, FLOOR, WALL] {
+    for c in [ROBOT, RED, GOAL, PERSON, WHITE, FLOOR, WALL, LASER] {
         let px = c.map(|v| (v * 255.0) as u8);
         for _ in 0..4000 {
             sample.extend([px[0], px[1], px[2], 255]);

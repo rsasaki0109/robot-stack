@@ -289,7 +289,7 @@ impl Default for Reaction {
 /// Where each person is off their recording: (time, offset, its velocity)
 /// over time.
 #[derive(Default)]
-struct Offsets(BTreeMap<i64, Vec<(f64, DVec3, DVec3)>>);
+pub(crate) struct Offsets(BTreeMap<i64, Vec<(f64, DVec3, DVec3)>>);
 
 impl Offsets {
     fn at(&self, id: i64, t: f64) -> (DVec3, DVec3) {
@@ -301,7 +301,14 @@ impl Offsets {
 
     /// One step of `dt_s` with the robot at `robot`; returns everyone's
     /// position.
-    fn step(&mut self, run: &Run, r: &Reaction, robot: DVec3, t: f64, dt_s: f64) -> Vec<DVec3> {
+    pub(crate) fn step(
+        &mut self,
+        run: &Run,
+        r: &Reaction,
+        robot: DVec3,
+        t: f64,
+        dt_s: f64,
+    ) -> Vec<DVec3> {
         let mut out = Vec::new();
         for (id, track) in &run.people {
             let Some(rec) = Run::position(track, t) else {
@@ -626,7 +633,7 @@ pub(crate) fn crossings(
 
 // ---------------------------------------------------------------- goals
 
-fn env_f(key: &str, default: f64) -> f64 {
+pub(crate) fn env_f(key: &str, default: f64) -> f64 {
     std::env::var(key)
         .ok()
         .and_then(|v| v.parse().ok())
