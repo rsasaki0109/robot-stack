@@ -261,6 +261,11 @@ static map in 51 (exact McNemar p < 0.0001).** Planning on where people
 will be cuts collisions in a real indoor crowd to a fifth, and every
 crossing still finishes, in the same time.
 
+In 11 of these crossings, someone is within 0.5 m of the robot when it
+starts, and 10 of them are still in contact after its first step. Every
+model collides in those 10, which makes 4.8 % the floor here. The forecast
+collides in one more (see [what the body costs](#what-the-body-costs)).
+
 ### When people step aside
 
 The recorded people do not see the robot. With `--react`, each one is
@@ -501,25 +506,51 @@ to collide in 40 crossings and the Go2 in 3 (p = 3e-9).
 The same brain also drives a point with no legs that moves as commanded,
 either at once or reaching the commanded velocity with a 0.3 s time
 constant, about as fast as the trot does. Its laser, people and scoring
-are the same as the Go2's (`GO2_IDEAL`).
+are the same as the Go2's (`GO2_IDEAL`). Each row is the mean over three
+seeds of laser noise, except the instant point's, which is seed 0 only.
 
-| body | collisions |
-|---|---:|
-| point, at once (the point robot again, here in MuJoCo) | 6.2 % |
-| point, at once, planned 0.35 m wide as for the Go2 | 5.8 % |
-| point, 0.3 s to speed | 12.0 % |
-| Go2 (seed 0, same noise) | 13.5 % |
+| body | collisions | at the start | later |
+|---|---:|---:|---:|
+| point, at once, planned 0.35 m wide as for the Go2 | 5.8 % | 5.3 % | 0.5 % |
+| point, 0.3 s to speed | 11.5 % | | |
+| point, 0.3 s to speed, **planned for it** | 9.9 % | | |
+| Go2 | 15.4 % | | |
+| Go2, **planned for a 0.3 s response** | 13.6 % | | |
 
-**Most of the cost is the time to change speed, not the legs.** The
-lagging point collided in 13 crossings that the instant point did not, and
-the reverse never happened (p = 2e-4). The Go2 and the lagging point do
-not differ (5 and 8 crossings, p = 0.58). The brain plans as if the robot
-could start, stop and swerve at once. Most of the Go2's extra collisions
-come in its first 2 s, setting off from standing beside someone who is
-coming its way.
+**11 of the 208 crossings start in contact:** someone is within 0.5 m of
+the start at the first instant, so every robot collides there.
+- All but one of the instant point's collisions are among these 11.
+- Every method above (`cv`, `static`, the Nav2-style navigator and real
+  Nav2) collides in 10 or 11 of them. `thor_crossing` scores from the
+  robot's first step, by which time one of the 11 is clear.
+- About 5 % is the floor of this benchmark.
 
-Nothing tried on top of that closed the gap. Each was run once on the 208
-crossings against the Go2's 13.5-16.3 % over three seeds:
+**Above that floor, the cost is in two parts, about equal.**
+- **Time to change speed:** the lagging point collided in 13 crossings
+  that the instant point did not, and the reverse never happened
+  (p = 2e-4).
+- **The legs:** the Go2 against the lagging point, 34 crossings against
+  10 over three seeds (p = 4e-4). The trot turns before it walks,
+  sidesteps at most 0.4 m/s and backs off at 0.3 m/s.
+
+Most of the Go2's extra collisions come in its first 2 s, setting off from
+standing beside someone who is walking its way. In 22 of 26 of them, the
+person closed the gap, mostly while the Go2 stood or backed away.
+
+**A planner that knows the body's response helps the lagging point, a
+little.** `SpaceTimeAstar::response_s` is new in robot-navigation. The
+search carries a first-order model of the body from its current velocity
+(`plan_from`), and checks the risk where the body will be as well as
+where the plan is.
+- Lagging point: it collided in 6 crossings where the plain planner did
+  not, and the plain planner in 16 where it did not (p = 0.05).
+- Go2: 16 against 27 (p = 0.13).
+
+The legs' part it cannot see: the response it models is the same in every
+direction.
+
+Other changes, each run once on the 208 crossings against the Go2's
+13.5-16.3 % over three seeds, did not help:
 
 - **Replanning:** every scan, 13.5 %; every 0.2 s, 13.9 %.
 - **Following the plan:**
@@ -529,16 +560,14 @@ crossings against the Go2's 13.5-16.3 % over three seeds:
 - **Planning:**
   - from where the body will be in 0.2 s, 16.8 %;
   - at 0.8 m/s, 15.4 %;
-  - for a 0.4 m radius, 15.4 %.
+  - for a 0.4 m radius, 15.4 %;
+  - for a 0.5 s response, 14.9 %.
 - **Starting:** trotting in place before setting off, 16.8 %.
 - **A safety layer:** under the plan, at the body's rate, it picks the
   velocity nearest the plan's that keeps 0.15 m clear of every track for
   1 s (`GO2_SHIELD`).
   - Go2: 14.6 % over three seeds (9 crossings saved, 4 lost, p = 0.27).
   - Lagging point: 9.6 %.
-
-What would close the gap is a planner that knows how fast the body can
-change speed. `SpaceTimeAstar` plans positions in time, not velocities.
 
 #### People who step aside
 
