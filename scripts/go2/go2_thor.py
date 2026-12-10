@@ -65,6 +65,15 @@ SEED = int(os.environ.get("GO2_SEED", "0"))
 # People step aside for the robot (`react.py`, as `thor_crossing --react`).
 REACT = os.environ.get("GO2_REACT", "0") == "1"
 REACT_DT = 0.05
+# A safety layer under the plan: from the brain's tracks, at the body's
+# rate, keep the commanded velocity clear of where people go next.
+SHIELD = os.environ.get("GO2_SHIELD", "0") == "1"
+SHIELD_H = float(os.environ.get("GO2_SHIELD_H", "1.0"))  # s ahead
+SHIELD_M = float(os.environ.get("GO2_SHIELD_M", "0.15"))  # m beyond 0.5
+# No legs (to tell what the body costs): a point that reaches the
+# commanded velocity with this time constant (s); 0 is instantly, as the
+# point robot of thor_crossing.
+IDEAL = os.environ.get("GO2_IDEAL")
 KP = float(os.environ.get("GO2_KP", "1.0"))
 VY_MAX = float(os.environ.get("GO2_VY", "0.4"))
 FRAME_DT = 0.4  # THÖR track spacing
@@ -159,6 +168,30 @@ def plan_at(plan, t):
             u = (t - a[0]) / max(b[0] - a[0], 1e-9)
             return np.array(a[1:]) + (np.array(b[1:]) - np.array(a[1:])) * u
     return np.array(plan[-1][1:])
+
+
+_DIRS = np.stack([np.cos(np.arange(16) * math.pi / 8), np.sin(np.arange(16) * math.pi / 8)], 1)
+_S = np.linspace(0.0, SHIELD_H, 11)
+
+
+def shield(vw, xy, tracks, age):
+    """The velocity closest to `vw` that keeps the robot `SHIELD_M` clear
+    of every track (constant velocity) over the next `SHIELD_H` s; or the
+    clearest. `tracks` are [x, y, vx, vy] from `age` s ago."""
+    if not tracks:
+        return vw
+    tr = np.asarray(tracks, dtype=float)
+    cands = np.concatenate([vw[None] * np.array([[1.0], [0.5], [0.0]]),
+                            _DIRS * 0.4, _DIRS * 0.8])
+    # people: (T, S, 2); robot: (C, S, 2)
+    ppl = tr[:, None, :2] + tr[:, None, 2:] * (age + _S)[None, :, None]
+    rob = xy[None, None, :] + cands[:, None, :] * _S[None, :, None]
+    dist = np.linalg.norm(rob[:, None] - ppl[None], axis=-1).min(axis=(1, 2))
+    clear = dist - COLLIDE_M
+    if clear[0] >= SHIELD_M:
+        return vw
+    score = np.minimum(clear, SHIELD_M) * 10.0 - np.linalg.norm(cands - vw, axis=1)
+    return cands[int(np.argmax(score))]
 
 
 def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
@@ -274,6 +307,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             reached = True
             break
         reply = scan_and_think(t, scan_k % PLAN_EVERY == 0)
+        t_scan = t
         if "plan" in reply:
             plan = reply["plan"]
         scan_k += 1
@@ -292,6 +326,8 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             speed = np.linalg.norm(vw)
             if speed > 1.0:
                 vw = vw / speed
+            if SHIELD:
+                vw = shield(vw, np.array([x, y]), reply.get("tracks", []), t - t_scan)
             c_, s_ = math.cos(yaw), math.sin(yaw)
             vx, vy = c_ * vw[0] + s_ * vw[1], -s_ * vw[0] + c_ * vw[1]
             # What the trot was tested to follow.
@@ -306,12 +342,19 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
                 wz = max(-1.0, min(1.0, 1.5 * err))
             else:
                 wz = 0.0
-            trot.step(m, d, gait, (vx, vy, wz), True)
+            if IDEAL is None:
+                trot.step(m, d, gait, (vx, vy, wz), True)
+            else:
+                lag = float(IDEAL)
+                u = 1.0 if lag <= 0 else min(1.0, dt / lag)
+                d.qvel[0:2] += (vw - d.qvel[0:2]) * u
+                d.qpos[0:2] += d.qvel[0:2] * dt
+                mujoco.mj_kinematics(m, d)
             t += dt
             for p in present(t):
                 # Clearance as in thor_crossing: centres closer than 0.5 m collide.
                 min_clear = min(min_clear, math.hypot(p[0] - d.qpos[0], p[1] - d.qpos[1]) - COLLIDE_M)
-            for i in range(d.ncon):
+            for i in range(d.ncon if IDEAL is None else 0):
                 g1, g2 = d.contact[i].geom1, d.contact[i].geom2
                 for a, b in ((g1, g2), (g2, g1)):
                     if a in person_geoms and m.geom_bodyid[b] in robot_bodies:
