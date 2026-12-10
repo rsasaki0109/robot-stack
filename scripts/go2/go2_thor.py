@@ -56,6 +56,8 @@ LASER_Z = 0.5
 NOISE = 0.02
 SCAN_DT = 0.1
 PLAN_EVERY = int(os.environ.get("GO2_PLAN_EVERY", "4"))
+# Trot in place while it looks before setting off, rather than stand.
+READY = os.environ.get("GO2_READY", "0") == "1"
 KP = float(os.environ.get("GO2_KP", "1.0"))
 VY_MAX = float(os.environ.get("GO2_VY", "0.4"))
 FRAME_DT = 0.4  # THÖR track spacing
@@ -233,7 +235,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
     for k in range(10):
         place_people(t)
         for _ in range(steps_per_scan):
-            trot.step(m, d, gait, (0, 0, 0), False)
+            trot.step(m, d, gait, (0, 0, 0), READY and k >= 5)
         scan_and_think(t, False)
         t += SCAN_DT
     m.geom_contype[pg] = contype
