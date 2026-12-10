@@ -40,6 +40,7 @@ import mujoco
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import react  # noqa: E402
 import trot  # noqa: E402
 
 BRAIN = os.environ.get(
@@ -61,6 +62,9 @@ READY = os.environ.get("GO2_READY", "0") == "1"
 # Follow the plan this far ahead, for the trot's delay in reaching a speed.
 TAU = float(os.environ.get("GO2_TAU", "0"))
 SEED = int(os.environ.get("GO2_SEED", "0"))
+# People step aside for the robot (`react.py`, as `thor_crossing --react`).
+REACT = os.environ.get("GO2_REACT", "0") == "1"
+REACT_DT = 0.05
 KP = float(os.environ.get("GO2_KP", "1.0"))
 VY_MAX = float(os.environ.get("GO2_VY", "0.4"))
 FRAME_DT = 0.4  # THÖR track spacing
@@ -201,10 +205,18 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
     geomid = np.zeros(BEAMS, dtype=np.int32)
     dist = np.zeros(BEAMS)
 
+    # Where everyone is: as recorded, or pushed aside (from t0 on).
+    shifted = None
+
+    def where(pid, t):
+        if shifted is not None:
+            return shifted.get(pid)
+        return position(tracks[pid], t)
+
     def place_people(t):
         slots = 0
         for pid in ids:
-            p = position(tracks[pid], t)
+            p = where(pid, t)
             if p is not None and slots < MAX_PEOPLE:
                 d.mocap_pos[slots] = [p[0], p[1], 0.0]
                 slots += 1
@@ -212,7 +224,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             d.mocap_pos[k] = [1000 + 3 * k, 1000, 0]
 
     def present(t):
-        return [p for p in (position(tracks[pid], t) for pid in ids) if p is not None]
+        return [p for p in (where(pid, t) for pid in ids) if p is not None]
 
     def scan_and_think(t, want_plan):
         pnt = np.array([d.qpos[0], d.qpos[1], LASER_Z])
@@ -244,6 +256,11 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
     m.geom_contype[pg] = contype
     m.geom_conaffinity[pg] = conaff
     t = t0
+    offsets = react.Offsets() if REACT else None
+    react_every = int(round(REACT_DT / dt))
+    if offsets is not None:
+        shifted = offsets.step(tracks, position, (d.qpos[0], d.qpos[1]), t, REACT_DT)
+    n_step = 0
     plan = []
     min_clear = math.inf
     contact = False
@@ -261,6 +278,9 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
             plan = reply["plan"]
         scan_k += 1
         for _ in range(steps_per_scan):
+            if offsets is not None and n_step % react_every == 0 and n_step > 0:
+                shifted = offsets.step(tracks, position, (d.qpos[0], d.qpos[1]), t, REACT_DT)
+            n_step += 1
             place_people(t)
             x, y, yaw = d.qpos[0], d.qpos[1], yaw_of(d.qpos[3:7])
             if plan:
