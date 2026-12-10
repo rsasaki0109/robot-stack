@@ -2,6 +2,10 @@
 per-crossing outcomes (thor_crossing --outcomes) on the same crossings.
 
     python3 scripts/nav2_compare.py outcomes.jsonl mppi=real_mppi.jsonl dwb=real_dwb.jsonl
+
+The first argument may list several outcome files, comma-separated. A
+name with a "-" in it (e.g. go2-mujoco=go2.jsonl) is its label as given;
+others are labelled nav2-NAME.
 """
 
 import json
@@ -31,12 +35,13 @@ def mcnemar(b, c):
 
 def main():
     by = {}
-    for line in open(sys.argv[1]):
-        r = json.loads(line)
-        by.setdefault(r["method"], {})[(r["run"], r["index"])] = r
+    for path in sys.argv[1].split(","):
+        for line in open(path):
+            r = json.loads(line)
+            by.setdefault(r["method"], {})[(r["run"], r["index"])] = r
     for arg in sys.argv[2:]:
         name, path = arg.split("=", 1)
-        by["nav2-" + name] = {(r["run"], r["index"]): r for r in map(json.loads, open(path))}
+        by[name if "-" in name else "nav2-" + name] = {(r["run"], r["index"]): r for r in map(json.loads, open(path))}
     keys = set.intersection(*(set(v) for v in by.values()))
     print(f"{len(keys)} crossings in common")
     print(f"  {'method':<18} {'collisions':>10} {'95% CI':>14} {'reached':>8} {'mean time':>10} {'mean min clear':>15}")

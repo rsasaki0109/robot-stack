@@ -22,6 +22,8 @@
 //!   lost track at its estimated velocity, its covariance the initial
 //!   uncertainty, growing 0.15 m/s as the `cv` forecast's does.
 
+#![allow(dead_code)]
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -105,7 +107,7 @@ impl Walls<'_> {
     }
 
     /// How far a beam from `o` along `(c, s)` goes before a wall.
-    fn range(&self, o: DVec3, c: f64, s: f64, max_m: f64) -> f64 {
+    pub(crate) fn range(&self, o: DVec3, c: f64, s: f64, max_m: f64) -> f64 {
         let mut r = 0.0;
         while r < max_m {
             if self.wall(o.x + c * r, o.y + s * r) {
@@ -237,8 +239,7 @@ pub(crate) fn velocities(people: &[DVec3], before: &[DVec3], dt_s: f64) -> Vec<D
 }
 
 /// Where one scan's beams hit, and whether each is foreground (for
-/// drawing; thor_replay draws them, thor_crossing does not).
-#[allow(dead_code)]
+/// drawing).
 pub(crate) fn hits(
     laser: &Laser,
     walls: &Walls,
@@ -279,8 +280,12 @@ pub(crate) struct Senses {
 
 impl Senses {
     pub(crate) fn new() -> Self {
+        Self::with(Laser::from_env())
+    }
+
+    pub(crate) fn with(laser: Laser) -> Self {
         Self {
-            laser: Laser::from_env(),
+            laser,
             last: Vec::new(),
             tracker: Cartesian3DTracker::new(Cartesian3DTrackerConfig::default()).expect("tracker"),
             sequence: 0,
@@ -295,7 +300,7 @@ impl Senses {
         let vel = velocities(people, &self.last, SCAN_DT_S);
         self.last = people.to_vec();
         let laser = self.laser;
-        self.detections = detect(&laser, o, &scan(&laser, walls, o, people, &vel, t));
+        self.observe(o, &scan(&laser, walls, o, people, &vel, t), t);
         for p in people.iter().filter(|p| p.distance(o) <= 5.0) {
             self.stats.0 += 1;
             if let Some(e) = self
@@ -315,6 +320,13 @@ impl Senses {
             .iter()
             .filter(|d| people.iter().all(|p| p.distance(**d) >= 0.5))
             .count();
+    }
+
+    /// One scan's (range, walls-only range) per beam, from `o` at `t`,
+    /// through the detector into the tracker.
+    pub(crate) fn observe(&mut self, o: DVec3, ranges: &[(f64, f64)], t: f64) {
+        let laser = self.laser;
+        self.detections = detect(&laser, o, ranges);
         let batch = ObservationBatch3D {
             sensor_id: SensorId::new(0),
             sequence: self.sequence,

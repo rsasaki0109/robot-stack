@@ -455,6 +455,65 @@ no clutter, bags or furniture. Localization is perfect, as it was for Nav2.
 The laser is simulated from the recorded people, since a recorded laser
 would see from the recording robot's place, not ours.
 
+### A legged robot in a physics simulator
+
+Above, the robot is a point that moves exactly where it plans. Here it is a
+Unitree Go2 with legs, in MuJoCo, with the same brain. The body is
+`scripts/go2/go2_thor.py` and the brain is `examples/go2_brain.rs`; they
+exchange one JSON line each way.
+
+- **Body (Python, MuJoCo):** the Go2 from MuJoCo Menagerie, torque-driven,
+  walked by a trot (`scripts/go2/trot.py`: foot placement from a commanded
+  body velocity, leg IK, joint PD at 500 Hz). The room's walls are boxes.
+  Each recorded person is a 1.7 m capsule moved along their track. They
+  push the robot and can knock it over.
+- **Senses:** a 360-beam laser cast by MuJoCo (`mj_multiRay`) from 0.5 m up
+  on the robot, 8 m range, 2 cm noise, 10 scans a second.
+- **Brain (Rust):** each scan goes to the detector and tracker of the
+  section above. Every 0.4 s it plans 3 s ahead for a robot of 0.35 m
+  radius (the Go2 is 0.7 m long), with the forecast and the least-risk
+  fallback.
+- **Back to the body:** the body follows the plan with velocity
+  feed-forward and position feedback, turning to face where it walks. It is
+  not told where people are.
+
+<p align="center"><img src="docs/media/thor_go2_mujoco.gif" width="80%" alt="A Unitree Go2 in MuJoCo walks across the THÖR lab between recorded people (blue capsules). Yellow dots are its laser detections, red lines are its tracks 3 s ahead and the orange line is its plan. It lets a person pass and reaches the green goal in 8.2 s without contact"></p>
+
+The same 208 crossings
+([outcomes](results/thor_crossing_16_go2_mujoco.jsonl),
+[paired comparison](results/thor_crossing_16_go2_mujoco.txt)):
+
+| robot | collisions (95 % CI) | physical contact | falls | reached | mean time |
+|---|---:|---:|---:|---:|---:|
+| point robot, laser and tracker (`tracked` above) | 6.2 % (3.7-10.4) | | | 100 % | 7.9 s |
+| **Go2 in MuJoCo, laser and tracker** | **13.5 % (9.5-18.8)** | 16.3 % | 5.8 % | 94 % | 12.6 s |
+| *real Nav2, DWB, point robot* | *31.2 % (25.3-37.8)* | | | *97 %* | *10.3 s* |
+
+**With legs, it still collides less than half as often as Nav2 does
+without them.** In the paired comparison, Nav2 with DWB was the only one to
+collide in 40 crossings and the Go2 in 3 (p = 3e-9).
+
+**But the body costs safety.** Against the point robot on the same senses,
+the Go2 collided in 17 crossings the point robot did not, and the point
+robot in none the Go2 did not (p = 7e-4). The plan is the same kind; the
+body cannot follow it as closely:
+
+- The trot lags the plan by 0.2-0.5 m.
+- It turns before it walks.
+- Its 0.7 m body needs more room.
+- It is 4.7 s slower per crossing, which leaves it among people longer.
+
+All 12 falls came from a person walking into it; it never fell on its own.
+
+What this leaves out:
+
+- The people do not react to the robot; they walk through it, as recorded.
+- The controller is a hand-tuned trot, not a learned policy.
+- Localization is perfect.
+- The Go2 model is downloaded from MuJoCo Menagerie, not vendored.
+
+The top of `scripts/go2/go2_thor.py` says how to run it.
+
 ### Knowing where people go does not help here (yet)
 
 THÖR's participants walk between a few goals, so a forecaster that knows
