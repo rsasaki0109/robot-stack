@@ -58,6 +58,9 @@ fn main() {
     };
     let speed = flag("--speed", 1.0);
     let lead = flag("--lead", 0.0);
+    // The body's velocity time constant (s), for the planner to set off in
+    // time (`SpaceTimeAstar::response_s`).
+    let response = flag("--response", 0.0);
     let exp = &name[..5];
     let runs: Vec<(&str, Run)> = RUNS
         .iter()
@@ -110,6 +113,7 @@ fn main() {
         max_duration_s: 30.0,
         max_expansions: 60_000,
         fallback_risk_weight_s: env_f("THOR_LEAST_RISK", 50.0),
+        response_s: response,
         ..SpaceTimeAstar::default()
     };
     let config = TrackForecastConfig {
@@ -171,20 +175,24 @@ fn main() {
                 },
                 risk_threshold: 0.05,
             };
-            let plan: Vec<[f64; 3]> = planner.plan(&problem).ok().map_or_else(Vec::new, |tr| {
-                (0..=30)
-                    .filter_map(|k| {
-                        let tt = t + 0.1 * f64::from(k);
-                        // Until the plan starts (`--lead`), keep going as it goes.
-                        let q = if tt < t + lead {
-                            Some(o + vel * (tt - t))
-                        } else {
-                            tr.position_at(tt)
-                        };
-                        q.map(|q| [tt, q.x, q.y])
-                    })
-                    .collect()
-            });
+            let plan: Vec<[f64; 3]> =
+                planner
+                    .plan_from(&problem, vel)
+                    .ok()
+                    .map_or_else(Vec::new, |tr| {
+                        (0..=30)
+                            .filter_map(|k| {
+                                let tt = t + 0.1 * f64::from(k);
+                                // Until the plan starts (`--lead`), keep going as it goes.
+                                let q = if tt < t + lead {
+                                    Some(o + vel * (tt - t))
+                                } else {
+                                    tr.position_at(tt)
+                                };
+                                q.map(|q| [tt, q.x, q.y])
+                            })
+                            .collect()
+                    });
             reply["plan"] = serde_json::json!(plan);
         }
         writeln!(out, "{reply}").expect("stdout");
