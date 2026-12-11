@@ -710,6 +710,48 @@ What this says:
   brain's settings for real lidar are off by default, since simulated
   tracks are not this noisy.
 
+#### Planning in that crowd: a replay cannot judge it
+
+The same markets as crossings (`examples/crowdbot_crossing.rs`): the
+tracks of all three sequences (`scripts/crowdbot_tracks.py`, 2.5 Hz), and
+the space where people walked or Qolo drove. Every 2 s, a robot starts where
+Qolo is and goes where Qolo was 10 m further on. It takes Qolo's own way
+through the crowd, among the people it met: 92 crossings, none starting in
+contact. The planners and the collision test are THÖR's, and Qolo itself, as
+driven, is measured the same way
+([output](results/crowdbot_crossing.txt)):
+
+| navigator | collisions | with people who step aside | at 0.5 m/s, people step aside |
+|---|---:|---:|---:|
+| Qolo, as driven (about 0.43 m/s) | 4.3 % | | |
+| static (costmap obstacles) | 82.6 % | 66.3 % | 60.9 % |
+| constant velocity forecast | 75.0 % | 58.7 % | 57.6 % |
+| Nav2-style (costmap, A*, DWA) | 84.8 % | 65.2 % | 65.2 % |
+
+**This does not show that the navigators are bad.** It shows that a
+recording of a crowd that moved around its robot cannot judge another
+robot. Drive Qolo's own crossings a little off, with `--shifted`:
+
+| Qolo's path | 2 s earlier | 1 s earlier | as driven | 1 s later | 2 s later |
+|---|---:|---:|---:|---:|---:|
+| on it | 90 % | 57 % | 4 % | 0 % | 66 % |
+| 0.5 m to its left | 90 % | 88 % | 82 % | 90 % | 98 % |
+
+Six to nine people were within 3 m of Qolo at any time, and they left room
+for it only where it was and when it was there. A robot half a metre to the
+side, or two seconds off, meets people who never saw it coming.
+
+- Slowing to Qolo's pace does not help.
+- THÖR's social force (`--react`) takes off only a fifth of the collisions.
+  Real people in a market make far more room than that model does.
+- Among the navigators, the forecast is ahead of the costmap's still
+  people and of the Nav2-style navigator, but no pair of navigators differs
+  significantly (p ≥ 0.09).
+
+THÖR's people walked with no robot in the room, so its replay is fair to any
+robot that keeps out of their way. A crowd that reacts to a robot needs
+either people simulated to react as these did, or a real robot.
+
 ### A legged robot in a physics simulator
 
 Above, the robot is a point that moves exactly where it plans. Here it is a

@@ -56,6 +56,10 @@ name = "crowd_crossing"
 required-features = ["navigation"]
 
 [[example]]
+name = "crowdbot_crossing"
+required-features = ["navigation"]
+
+[[example]]
 name = "go2_brain"
 required-features = ["navigation", "perception"]
 

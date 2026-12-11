@@ -73,6 +73,9 @@ impl Run {
         if t < first.0 || t > last.0 {
             return None;
         }
+        if track.len() == 1 {
+            return Some(first.1);
+        }
         let i = track
             .partition_point(|p| p.0 <= t)
             .min(track.len() - 1)
@@ -541,7 +544,7 @@ pub(crate) fn episode_with(
             goal_tolerance_m: 0.4,
             robot_radius_m: ROBOT_RADIUS_M,
             limits: KinematicLimits {
-                max_speed_mps: 1.0,
+                max_speed_mps: env_f("THOR_SPEED", 1.0),
                 max_vertical_speed_mps: 0.0,
             },
             risk_threshold: 0.05,
