@@ -25,8 +25,9 @@
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
-//!   for a differential drive), `--unknown-is-wall`, `--cell M` (0.2: the
-//!   map is planned on in cells of at least M, a whole number of its own).
+//!   for a differential drive), `--unknown-is-wall`, `--cell M` (0.4: the
+//!   map is planned on in cells of about M, a whole number of its own;
+//!   on THÖR a SLAM map planned at 0.2 m collided twice as often).
 //!
 //! ```bash
 //! cargo build --release --example nav_brain --features navigation,perception
@@ -60,7 +61,7 @@ struct Map {
 }
 
 impl Map {
-    /// The grid in cells of at least `cell_m` (a whole number of the map's
+    /// The grid in cells of about `cell_m` (a whole number of the map's
     /// cells; a cell is a wall when any map cell in it is): the planner
     /// searches cells, and a SLAM map's 0.05 m ones are many.
     fn from_json(m: &serde_json::Value, unknown_is_wall: bool, cell_m: f64) -> Self {
@@ -139,7 +140,7 @@ impl Options {
                 }
             }),
             unknown_is_wall: args.iter().any(|a| a == "--unknown-is-wall"),
-            cell: flag("--cell", 0.2),
+            cell: flag("--cell", 0.4),
         }
     }
 }

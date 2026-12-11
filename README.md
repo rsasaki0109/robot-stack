@@ -552,6 +552,7 @@ not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
 | **this brain** | holonomic | **5.6 %** (3.1-9.7) | 100 % | 8.2 s |
 | **this brain**, through the Go2's own interface | holonomic | **3.6 %** (1.7-7.2) | 100 % | 8.3 s |
 | **this brain**, `go2.launch.py`, lidar as a point cloud | holonomic | **4.6 %** (2.4-8.5) | 100 % | 8.5 s |
+| **this brain**, the same, on its own SLAM map of the empty room | holonomic | **6.1 %** (3.5-10.3) | 100 % | 8.5 s |
 | (the same brain moving as its plan, no ROS) | point | 1.5 % (0.5-4.4) | 100 % | 7.9 s |
 
 Paired, on the same differential drive, only Nav2 collided in 38 and only
@@ -594,7 +595,8 @@ crossings ([outcomes](results/thor_crossing_16_ros2_brain_go2_sport.jsonl)):
 
 `scripts/ros2/go2.launch.py` starts everything between a Go2 and a goal:
 - `pointcloud_to_laserscan`: the lidar's cloud (`utlidar/cloud`) to `/scan`;
-- slam_toolbox: `/map` and `map` → `odom`;
+- slam_toolbox: `/map` and `map` → `odom` (or, given a map, localisation
+  on it, with map_server serving the map);
 - the bridge and the brain.
 
 ```bash
@@ -610,11 +612,27 @@ given (`slam:=false`), the whole launch ran the 197 crossings
 4.6 %, the same as the bridge alone (2 against 4, p = 0.69), and against
 Nav2 DWB 49 against 4 (p = 7e-11).
 
-With SLAM on (`NAV2_NO_MAP=1`), the robot set off and then stopped: people
-who stand still for a while are mapped as walls, and among them there was
-no plan. As with Nav2, map the place first while it is empty, then let
-SLAM localise on that map (`slam_mode:=localization map_file:=PATH`, not
-tried here).
+With SLAM mapping as it goes (`NAV2_NO_MAP=1`), the robot set off and then
+stopped: people who stand still for a while are mapped as walls, and among
+them there was no plan. So, as with Nav2, map the place first while it is
+empty, then localise on that map:
+- `NAV2_MAP_OUT=PATH` walks the empty room through the crossings' starts
+  and goals and saves slam_toolbox's pose graph (`PATH`) and its map
+  (`PATH.yaml`);
+- `slam_mode:=localization map_file:=PATH map:=PATH.yaml`: slam_toolbox
+  localises on the pose graph and map_server serves the empty map on
+  `/map`. slam_toolbox's own map, built from recent scans with the people
+  in it, goes to `/slam_map`.
+
+With nothing given but the lidar's cloud and the Go2's state, the 197
+crossings ([outcomes](results/thor_crossing_16_ros2_brain_go2_localize.jsonl))
+had 6.1 % collisions, against 4.6 % with the map given (5 against 8,
+p = 0.58) and Nav2 DWB 46 against 4 (p = 4e-10). Localisation was not the
+cost: within 2 cm and 0.4°, and on the simulator's own map it gave 5.6 %.
+The map's cells were. Planned on the SLAM map's own 0.05 m cells the brain
+collided 21.3 %, and on 0.2 m cells 12.2 % (18 against 6 at 0.4 m,
+p = 0.02): the space-time search has more cells to cover and answers
+later. So `nav_brain` plans in cells of about `--cell` (0.4 m).
 
 The community [go2_ros2_sdk](https://github.com/abizovnuralem/go2_ros2_sdk)
 already publishes `/scan`, runs slam_toolbox and takes `/cmd_vel`. There,

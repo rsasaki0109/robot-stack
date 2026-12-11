@@ -22,7 +22,10 @@ collision is any moment closer than 0.5 m.
 `NAV2_CLOUD=1` gives the laser as a point cloud on `utlidar/cloud`;
 `NAV2_NO_MAP=1` leaves `/map` and `map` -> `odom` to a SLAM node;
 `NAV2_WATCH=1` lets the people walk the second before the start while the
-robot waits (the export's "before"). Anything that answers
+robot waits (the export's "before"); `NAV2_INITIALPOSE=1` tells a
+localising SLAM node each crossing's start on `/initialpose`;
+`NAV2_MAP_OUT=PATH` maps the empty room instead of running the crossings
+(pose graph at PATH, map at PATH.yaml). Anything that answers
 NavigateToPose can drive in place of Nav2, e.g. `scripts/ros2/brain_node.py`.
 """
 
