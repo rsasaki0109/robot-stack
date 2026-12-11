@@ -550,18 +550,21 @@ pub(crate) fn episode_with(
             });
         }
         // THOR_SLOW_S > 0: no faster than covers the clearance to the
-        // nearest person seen in that many seconds (THOR_SLOW_MIN at least).
+        // nearest person seen in that many seconds (THOR_SLOW_MIN at least);
+        // with THOR_SLOW_CROWD = n, only with n people or more within 3 m.
         let mut speed = env_f("THOR_SPEED", 1.0);
         let slow_s = env_f("THOR_SLOW_S", 0.0);
-        if slow_s > 0.0 {
-            let clear = forecast
-                .agents
-                .iter()
-                .filter_map(|a| a.modes.first()?.states.first())
-                .map(|s| {
-                    s.position_m.truncate().distance(p.truncate()) - ROBOT_RADIUS_M - PED_RADIUS_M
-                })
-                .fold(f64::INFINITY, f64::min);
+        let seen: Vec<f64> = forecast
+            .agents
+            .iter()
+            .filter_map(|a| a.modes.first()?.states.first())
+            .map(|s| s.position_m.truncate().distance(p.truncate()))
+            .collect();
+        let crowded =
+            seen.iter().filter(|d| **d <= 3.0).count() as f64 >= env_f("THOR_SLOW_CROWD", 0.0);
+        if slow_s > 0.0 && crowded {
+            let clear =
+                seen.iter().fold(f64::INFINITY, |m, d| m.min(*d)) - ROBOT_RADIUS_M - PED_RADIUS_M;
             speed = speed.min((clear / slow_s).max(env_f("THOR_SLOW_MIN", 0.3)));
         }
         let problem = NavProblem {

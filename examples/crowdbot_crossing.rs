@@ -34,7 +34,8 @@
 //!   strength, range and look-ahead); the setting under which it gets the
 //!   room the real crowd gave Qolo (the 5th to 50th percentile of the
 //!   clearance to the nearest person) wins, and is checked on shifts of
-//!   1 and 4 s and 1 m.
+//!   1 and 4 s and 1 m. Then the same with Qolo's influence taken out of the
+//!   tracks first (`unreact`).
 //! - `--shifted`: Qolo's own crossings, 1 to 4 s later or earlier along
 //!   its path, or 0.5 m to its left: the people made room for Qolo, there
 //!   and then, and a replay keeps that room where Qolo was; next to it,
@@ -407,6 +408,65 @@ fn ghost(
     out
 }
 
+/// Where people would have walked without Qolo: each track less the
+/// sidestep `reaction` would have made for Qolo along the way (the same
+/// social force and spring as `Offsets::step`, pushed from where the person
+/// was recorded). Replaying these with the same reaction to Qolo gives the
+/// recording back; with it to another robot, people no longer make room
+/// for a Qolo that is not there.
+fn unreact(run: &Run, path: &[(f64, DVec3)], r: &Reaction) -> Run {
+    const SUB: usize = 8;
+    let dt = FRAME_DT_S / SUB as f64;
+    let people = run
+        .people
+        .iter()
+        .map(|(id, track)| {
+            let (mut off, mut vel) = (DVec3::ZERO, DVec3::ZERO);
+            let mut out = Vec::with_capacity(track.len());
+            for (i, &(ti, pi)) in track.iter().enumerate() {
+                if i > 0 {
+                    let tp = track[i - 1].0;
+                    if ti - tp > 1.5 * FRAME_DT_S {
+                        (off, vel) = (DVec3::ZERO, DVec3::ZERO);
+                    } else {
+                        let n_sub = (((ti - tp) / dt).round() as usize).max(1);
+                        for k in 1..=n_sub {
+                            let t = tp + (ti - tp) * k as f64 / n_sub as f64;
+                            let rec = Run::position(track, t).unwrap_or(pi);
+                            let q = qolo_at(path, t);
+                            let away = (rec - q).truncate();
+                            let d = away.length().max(1e-6);
+                            let n = (away / d).extend(0.0);
+                            let walking = Run::position(track, t - FRAME_DT_S)
+                                .map_or(glam::DVec2::ZERO, |b| (rec - b).truncate())
+                                .normalize_or_zero();
+                            let cos = if walking == glam::DVec2::ZERO {
+                                1.0
+                            } else {
+                                walking.dot(-away / d)
+                            };
+                            let w = r.behind + (1.0 - r.behind) * 0.5 * (1.0 + cos);
+                            let push = r.strength_mps2
+                                * ((ROBOT_RADIUS_M + PED_RADIUS_M - d) / r.range_m).exp()
+                                * w;
+                            let acc = n * push - off * r.spring - vel * 2.0 * r.spring.sqrt();
+                            let h = (ti - tp) / n_sub as f64;
+                            vel = (vel + acc * h).clamp_length_max(r.max_speed_mps);
+                            off = (off + vel * h).clamp_length_max(r.max_offset_m);
+                        }
+                    }
+                }
+                out.push((ti, pi - off));
+            }
+            (*id, out)
+        })
+        .collect();
+    Run {
+        people,
+        end_s: run.end_s,
+    }
+}
+
 fn quantiles(mut v: Vec<f64>) -> [f64; 4] {
     v.sort_by(f64::total_cmp);
     let q = |p: f64| {
@@ -435,15 +495,30 @@ fn fit(data: &str, seqs: &[String]) {
             (run, path, c)
         })
         .collect();
-    let clearances = |shift: (f64, f64), r: Option<&Reaction>| {
+    let clean_runs = |r: Option<&Reaction>, clean: bool| -> Vec<Option<Run>> {
+        loaded
+            .iter()
+            .map(|(run, path, _)| r.filter(|_| clean).map(|r| unreact(run, path, r)))
+            .collect()
+    };
+    let clearances_in = |shift: (f64, f64), r: Option<&Reaction>, cleaned: &[Option<Run>]| {
         let mut all = Vec::new();
-        for (run, path, cs) in &loaded {
+        for ((run, path, cs), c) in loaded.iter().zip(cleaned) {
             for &(_, t0, _, _, ta) in cs {
-                all.extend(ghost(run, path, (t0, ta), shift, r, 8));
+                all.extend(ghost(
+                    c.as_ref().unwrap_or(run),
+                    path,
+                    (t0, ta),
+                    shift,
+                    r,
+                    8,
+                ));
             }
         }
         all
     };
+    let clearances =
+        |shift: (f64, f64), r: Option<&Reaction>| clearances_in(shift, r, &clean_runs(None, false));
     let real = quantiles(clearances((0.0, 0.0), None));
     let rate =
         |v: &[f64]| 100.0 * v.iter().filter(|c| **c <= 0.0).count() as f64 / v.len().max(1) as f64;
@@ -474,11 +549,12 @@ fn fit(data: &str, seqs: &[String]) {
             }
         }
     }
-    let score = |r: &Reaction, shifts: &[(f64, f64)]| {
+    let score = |r: &Reaction, shifts: &[(f64, f64)], clean: bool| {
+        let cleaned = clean_runs(Some(r), clean);
         let mut err = 0.0;
         let mut v = Vec::new();
         for s in shifts {
-            let c = clearances(*s, Some(r));
+            let c = clearances_in(*s, Some(r), &cleaned);
             let q = quantiles(c.clone());
             err += q
                 .iter()
@@ -490,47 +566,59 @@ fn fit(data: &str, seqs: &[String]) {
         (err / shifts.len() as f64, rate(&v))
     };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    let mut scored: Vec<(usize, (f64, f64))> = std::thread::scope(|sc| {
-        let hs: Vec<_> = (0..workers)
-            .map(|w| {
-                let (grid, score) = (&grid, &score);
-                sc.spawn(move || {
-                    (w..grid.len())
-                        .step_by(workers)
-                        .map(|i| (i, score(&grid[i], &train)))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        hs.into_iter()
-            .flat_map(|h| h.join().expect("worker"))
-            .collect()
-    });
-    scored.sort_by(|a, b| a.1 .0.total_cmp(&b.1 .0));
-    println!("fit on lag -2 / +2 s and 0.5 m to either side (squared error of the percentiles, contact rate over time):");
-    for (i, (e, c)) in scored.iter().take(8) {
-        println!(
-            "  {:?}: error {e:.4}, in contact {c:.1} % of the time",
-            grid[*i]
-        );
-    }
     let none = Reaction {
         strength_mps2: 0.0,
         ..Reaction::default()
     };
-    let best = grid[scored[0].0];
-    println!("check on lag -4 / +4 / -1 / +1 s and 1 m to either side:");
-    for (name, r) in [
-        ("as recorded", none),
-        ("THÖR's default", Reaction::default()),
-        ("best fit", best),
-        ("crowd_reaction", crowd_reaction()),
-    ] {
-        let (e, c) = score(&r, &test);
-        println!("  {name:15} error {e:.4}, in contact {c:.1} % of the time");
+    for clean in [false, true] {
+        let mut scored: Vec<(usize, (f64, f64))> = std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..workers)
+                .map(|w| {
+                    let (grid, score) = (&grid, &score);
+                    sc.spawn(move || {
+                        (w..grid.len())
+                            .step_by(workers)
+                            .map(|i| (i, score(&grid[i], &train, clean)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            hs.into_iter()
+                .flat_map(|h| h.join().expect("worker"))
+                .collect()
+        });
+        scored.sort_by(|a, b| a.1 .0.total_cmp(&b.1 .0));
+        println!(
+            "{}: fit on lag -2 / +2 s and 0.5 m to either side (squared error of the percentiles, contact rate over time):",
+            if clean {
+                "people as they would have walked without Qolo (unreact), reacting"
+            } else {
+                "people as recorded, reacting"
+            }
+        );
+        for (i, (e, c)) in scored.iter().take(5) {
+            println!(
+                "  {:?}: error {e:.4}, in contact {c:.1} % of the time",
+                grid[*i]
+            );
+        }
+        let best = grid[scored[0].0];
+        println!("  check on lag -4 / +4 / -1 / +1 s and 1 m to either side:");
+        let mut check = vec![
+            ("THÖR's default", Reaction::default()),
+            ("best fit", best),
+            ("crowd_reaction", crowd_reaction()),
+        ];
+        if !clean {
+            check.insert(0, ("as recorded", none));
+        }
+        for (name, r) in check {
+            let (e, c) = score(&r, &test, clean);
+            println!("    {name:15} error {e:.4}, in contact {c:.1} % of the time");
+        }
     }
     println!(
-        "  (Qolo as driven: in contact {:.1} % of the time)",
+        "(Qolo as driven: in contact {:.1} % of the time)",
         rate(&clearances((0.0, 0.0), None))
     );
 }

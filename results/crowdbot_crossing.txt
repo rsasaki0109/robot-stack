@@ -13,21 +13,28 @@ Qolo's path, shifted: collisions over every crossing, people as recorded | react
 
 $ cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot --fit
 Qolo as driven: clearance 5/10/25/50th percentile 0.29 / 0.38 / 0.55 / 0.76 m
-fit on lag -2 / +2 s and 0.5 m to either side (squared error of the percentiles, contact rate over time):
+people as recorded, reacting: fit on lag -2 / +2 s and 0.5 m to either side (squared error of the percentiles, contact rate over time):
   Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 0.0 }: error 0.0141, in contact 0.9 % of the time
   Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 3.0 }: error 0.0160, in contact 0.8 % of the time
   Reaction { strength_mps2: 4.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 1.0 }: error 0.0178, in contact 0.9 % of the time
   Reaction { strength_mps2: 4.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 2.0 }: error 0.0183, in contact 1.1 % of the time
   Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 1.0 }: error 0.0188, in contact 0.8 % of the time
-  Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 2.0 }: error 0.0199, in contact 0.9 % of the time
-  Reaction { strength_mps2: 4.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 3.0 }: error 0.0210, in contact 1.2 % of the time
-  Reaction { strength_mps2: 4.0, range_m: 0.6, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 0.0 }: error 0.0230, in contact 1.2 % of the time
-check on lag -4 / +4 / -1 / +1 s and 1 m to either side:
-  as recorded     error 0.4888, in contact 10.6 % of the time
-  THÖR's default  error 0.2601, in contact 5.3 % of the time
-  best fit        error 0.1029, in contact 2.4 % of the time
-  crowd_reaction  error 0.1029, in contact 2.4 % of the time
-  (Qolo as driven: in contact 0.1 % of the time)
+  check on lag -4 / +4 / -1 / +1 s and 1 m to either side:
+    as recorded     error 0.4888, in contact 10.6 % of the time
+    THÖR's default  error 0.2601, in contact 5.3 % of the time
+    best fit        error 0.1029, in contact 2.4 % of the time
+    crowd_reaction  error 0.1029, in contact 2.4 % of the time
+people as they would have walked without Qolo (unreact), reacting: fit on lag -2 / +2 s and 0.5 m to either side (squared error of the percentiles, contact rate over time):
+  Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 2.0 }: error 0.0123, in contact 1.1 % of the time
+  Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 3.0 }: error 0.0139, in contact 1.0 % of the time
+  Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 1.0 }: error 0.0176, in contact 1.2 % of the time
+  Reaction { strength_mps2: 16.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 3.0 }: error 0.0182, in contact 1.0 % of the time
+  Reaction { strength_mps2: 16.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 1.0 }: error 0.0205, in contact 1.2 % of the time
+  check on lag -4 / +4 / -1 / +1 s and 1 m to either side:
+    THÖR's default  error 0.2716, in contact 5.5 % of the time
+    best fit        error 0.0822, in contact 2.6 % of the time
+    crowd_reaction  error 0.1211, in contact 2.8 % of the time
+(Qolo as driven: in contact 0.1 % of the time)
 
 $ cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot
 defaced_2021-12-03-19-12-00_filtered_lidar_odom: 120 s, space 75 x 26 m, 45 crossings (0 more start in contact)

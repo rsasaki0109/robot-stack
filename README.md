@@ -755,7 +755,22 @@ fitted on (1 and 4 s, 1 m to the side):
 | reacting as fitted (`--react-crowd`) | 0.10 | 2.4 % |
 | (Qolo as driven) | | 0.1 % |
 
-The fit closes most of the gap, not all of it. With it, Qolo's path 1 s off
+The fit closes most of the gap, not all of it. Two things were tried
+for the rest:
+- **Looking ahead.** People react to where the robot will be closest
+  within a few seconds. It did not fit better.
+- **Removing Qolo's influence from the tracks** (`unreact`). Each person's
+  sidestep for Qolo is subtracted from their track before they react to
+  another robot. Otherwise a person who stepped left for Qolo walks
+  straight into a robot 0.5 m to its left. This lowers the error on the
+  check shifts only from 0.10 to 0.08, and the time in contact not at all
+  (2.6 %).
+
+What is left is mostly in the tracks, not the model. Of the moments a robot
+2 s off Qolo's path is closer than 0.5 m to someone (people as recorded),
+35 % are of a track that starts or ends within 0.8 s. That is a person
+coming out from behind others, or a track breaking off, right next to the
+robot, and no reaction can avoid it. With it, Qolo's path 1 s off
 collides in 0-2 % of the crossings, as Qolo did. 2 s off it collides in
 17-22 %, against 66-90 % with people as recorded. That 2 s figure is
 roughly the floor for any robot that does not drive exactly as Qolo did.
@@ -811,8 +826,31 @@ Among people reacting as fitted
   rise from 5.3 % to 22.6 % (36 against 0), and from 4.8 % to 12.0 % with
   people who step aside. There, people who do not expect a robot walk into
   one that slows in their way.
-- Slowing down pays only where people make room as these did, so it stays
-  off by default.
+- **Slowing down only where it pays.** Two ways to tell the places apart
+  were tried:
+  - *Whether people make room.* People near the robot ending up farther
+    from it than a constant-velocity guess made 1.2 s before. This does not
+    work: it averages about 0 everywhere (−0.004 to −0.012 m), on THÖR and
+    on CrowdBot, with people reacting or not. People's sidesteps for the
+    robot are lost in their own turns and in the tracking noise.
+  - *How crowded it is.* A person in CrowdBot has a median of 5 others
+    within 3 m, one in THÖR 2. So `THOR_SLOW_CROWD=5` slows down only with
+    at least five people within 3 m of the robot. The 5 was chosen from
+    that median, before any crossing was run.
+  
+  Density is a compromise, not a fix
+  (outputs: [CrowdBot](results/crowdbot_crossing_slow.txt),
+  [THÖR](results/thor_crossing_16_slow.txt)):
+
+  | the forecast, collisions | off | always | at 5 within 3 m |
+  |---|---:|---:|---:|
+  | CrowdBot, people as fitted | 42.4 % | 26.1 % | 31.5 % (10 vs 20, p = 0.10) |
+  | THÖR, people as recorded | 5.3 % | 22.6 % | 8.7 % (7 vs 0, p = 0.016) |
+  | THÖR, people step aside | 4.8 % | 12.0 % | 5.8 % (2 vs 0, p = 0.50) |
+
+  It takes away most of the harm on THÖR, and most of the gain on CrowdBot
+  with it. Slowing down pays only where people make room as these did, and
+  the robot cannot yet tell when they will. It stays off by default.
 
 ### A legged robot in a physics simulator
 

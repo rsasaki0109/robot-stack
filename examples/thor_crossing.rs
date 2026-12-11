@@ -52,7 +52,8 @@
 //!   turns that off and the robot stands where it is.
 //! - **Slowing down near people:** `THOR_SLOW_S` > 0 caps the planner's
 //!   speed at the clearance to the nearest person seen, covered in that
-//!   many seconds, and at least `THOR_SLOW_MIN` (0.3 m/s); `THOR_SPEED`
+//!   many seconds, and at least `THOR_SLOW_MIN` (0.3 m/s), only with
+//!   `THOR_SLOW_CROWD` people or more within 3 m (0: always); `THOR_SPEED`
 //!   sets the top speed (1 m/s).
 //! - **Real Nav2:** `--export FILE` writes the crossings (walls, start,
 //!   goal, people every 0.1 s, and the second before) as JSON for `scripts/nav2_thor.py`;
