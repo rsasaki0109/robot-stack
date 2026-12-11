@@ -652,47 +652,63 @@ Christmas market with two Velodyne VLP-16s, and pedestrian tracks from a 3D
 detector (Person-MinkUNet with DR-SPAAM, AB3DMOT). Those tracks are the
 reference here: a strong detector's output, not hand labels.
 
-`scripts/crowdbot_perception.py` runs what `go2.launch.py` would run on a
-Go2:
-- each frame's cloud is cut to a height band and binned to 360 beams out
-  to 8 m, as `pointcloud_to_laserscan` does;
-- `nav_brain` gets that scan, the robot's pose and a map of what does not
-  move. The map is made from the sequence: cells the scan hit in most of
-  the frames that reached them.
+`scripts/crowdbot_perception.py` gives `nav_brain` the robot's pose, a map
+of what does not move, and either:
+- **a 2D scan**, as `go2.launch.py` makes one: the cloud cut to a height
+  band and binned to 360 beams out to 8 m, as `pointcloud_to_laserscan`
+  does; or
+- **the cloud's points** in a band from the legs to the chest (`"points"`,
+  `--points`). They are clustered from above, and a cluster counts as a
+  person when it is up to 1.2 m across and at least 0.6 m tall.
 
-<p align="center"><img src="docs/media/crowdbot_perception.gif" width="480" alt="Real lidar in a crowd: reference people, the brain's tracks and their velocities"></p>
+The map is made from the sequence: cells the scan hit in most of the frames
+that reached them. The brain's tracks are scored against the reference's:
+- recall: reference people with a track within 0.5 m;
+- precision: tracks with a reference person within 0.5 m;
+- how far off the velocity is;
+- where a found person is 1 s later.
 
-On two sequences, 2021-12-03 ([output](results/crowdbot_perception.txt)),
-within 7 m:
+<p align="center"><img src="docs/media/crowdbot_perception.gif" width="480" alt="Real lidar in a crowd: reference people, the brain's tracks from the cloud's points and their velocities"></p>
 
-| | 19-27-16 (68 s) | 19-29-35 (88 s) |
-|---|---:|---:|
-| reference people per frame | 25.9 | 21.8 |
-| of them, seen by the 2D scan at all | 42 % | 20 % |
-| found by the brain, of those seen | 63 % | 64 % |
-| precision (track within 0.5 m of a reference person) | 32 % | 23 % |
-| velocity error, people walking over 0.3 m/s (median) | 0.31 m/s | 0.35 m/s |
-| where a found person is 1 s later (median error): | | |
-| the brain's constant velocity | 0.42 m | 0.43 m |
-| the same, standing still when over 1.5 m/s | **0.38 m** | **0.40 m** |
-| standing still | 0.47 m | 0.61 m |
-| the reference's own constant velocity | 0.14 m | 0.14 m |
+On two sequences from 2021-12-03, 19-27-16 (68 s) and 19-29-35 (88 s),
+within 7 m of the robot: 25.9 and 21.8 reference people a frame
+([output](results/crowdbot_perception.txt)). Each cell gives the two
+sequences.
+
+| | 2D scan | the points | the points, tracker for crowds |
+|---|---:|---:|---:|
+| recall | 40 / 18 % | 50 / 33 % | **52 / 34 %** |
+| precision | 26 / 20 % | 40 / 38 % | **42 / 42 %** |
+| velocity error of people walking, median | 0.33 / 0.37 m/s | 0.20 / 0.23 m/s | **0.17 / 0.20 m/s** |
+| the same, 90th percentile | 1.60 / 1.72 m/s | 1.02 / 1.59 m/s | **0.46 / 0.51 m/s** |
+| where they are 1 s later, median | 0.48 / 0.51 m | 0.32 / 0.34 m | **0.28 / 0.29 m** |
+| the same, 90th percentile | 2.27 / 1.96 m | 1.37 / 1.68 m | **0.67 / 0.75 m** |
+| (standing still instead, median) | 0.46 / 0.59 m | 0.37 / 0.40 m | 0.36 / 0.40 m |
+
+"Tracker for crowds" is `--gate 0.5 --accel 0.3 --confirm 3`: a track and a
+detection more than 0.5 m apart are never paired; people's velocity changes
+more slowly; a track needs three detections.
 
 What this says:
-- **A 2D scan at leg height misses most of a dense crowd.** It sees 20–42 %
-  of the people a 3D detector finds. Most people are behind others.
-- **Of what it does see, the brain finds about two thirds.** Many of its
-  false tracks sit next to a real person or on a stall's edge (see the GIF).
-- **A few velocities are wild,** from tracks jumping between people
-  (90th percentile 1.4–1.6 m/s off).
-  - Forecast as they are, those velocities make the 1 s forecast worse at
-    the tail than standing still.
-  - Forecast standing still instead, the forecast is best on the median at
-    1 s and 2 s on both sequences.
-  - `nav_brain --max-person-speed 1.5` does that. It is off by default,
-    since simulated tracks are not this noisy.
-- **The reference's own forecast is three times better.** That is how much
-  a better detector and tracker would buy before any planning starts.
+- **A 2D scan at leg height misses most of a dense crowd.** Only 20–42 % of
+  the people the 3D detector finds end a beam of it; the rest are behind
+  others.
+- **The cloud's points see past them.** The lidar's other rings go between
+  and over shoulders, and the clusters' height leaves out bags and what lies
+  on stalls. Recall rises by almost a third on the first sequence and nearly
+  doubles on the second, and precision rises with it.
+- **The 2D scan's tracks jump between people.** Their velocities are off by
+  1.6 m/s at the 90th percentile, so the 1 s forecast is hardly better than
+  standing still on the median, and far worse at the tail. There are two remedies:
+  - Forecast such tracks standing still: `--max-person-speed 1.5` (0.40 /
+    0.43 m on the 2D scan).
+  - Keep tracks from jumping in the first place: the tracker for crowds.
+    Then the velocity's tail shrinks threefold and the forecast beats
+    standing still by a quarter.
+- **The reference's own forecast is still twice as good** (0.13 m). That is
+  how far a learned detector and its tracker still are ahead. Both of this
+  brain's settings for real lidar are off by default, since simulated
+  tracks are not this noisy.
 
 ### A legged robot in a physics simulator
 

@@ -12,7 +12,10 @@
 //!   - per scan: `{"t": s, "x": m, "y": m, "yaw": rad, "vx": m/s, "vy":
 //!     m/s, "angle_min": rad, "angle_increment": rad, "range_max": m,
 //!     "ranges": [m or null], "plan": bool}`: where the robot is in the
-//!     map frame, how fast it goes, and its laser in its own frame.
+//!     map frame, how fast it goes, and its laser in its own frame; or,
+//!     for a 3D lidar, `"points": [[x, y, z]]` in place of the laser
+//!     fields: the cloud's points in a height band, in the robot's frame
+//!     (see `detect_points`; z may be left out).
 //! - **Brain:** the scan is resampled to 360 beams in the map frame;
 //!   beams that end 0.2 m short of the map's walls are people, clustered
 //!   and tracked (`support/sense.rs`, `robot-perception`'s
@@ -31,7 +34,11 @@
 //!   on THÖR a SLAM map planned at 0.2 m collided twice as often),
 //!   `--max-person-speed M/S` (off: tracks faster than this are forecast
 //!   standing still; 1.5 on real lidar in crowds, see
-//!   `scripts/crowdbot_perception.py`).
+//!   `scripts/crowdbot_perception.py`), and the tracker's `--gate M` (off:
+//!   a track and a detection farther apart are never paired), `--accel A`
+//!   (1: how fast people's velocity may change, m²/s³) and `--confirm N`
+//!   (2 detections make a track). On real lidar in a crowd `--gate 0.5
+//!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
 //! cargo build --release --example nav_brain --features navigation,perception
@@ -44,6 +51,7 @@ mod sense;
 #[path = "support/thor.rs"]
 mod thor;
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
@@ -52,7 +60,7 @@ use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
 use robot_stack::navigation::{
     BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
 };
-use robot_stack::perception::{Track3DSnapshot, TrackLifecycleState};
+use robot_stack::perception::{Cartesian3DTrackerConfig, Track3DSnapshot, TrackLifecycleState};
 use sense::{Laser, Senses};
 use thor::PED_RADIUS_M;
 
@@ -63,6 +71,9 @@ struct Map {
     grid: Arc<VoxelGrid>,
     /// The height (m) the planner plans at: the middle of its one layer.
     z: f64,
+    /// The walls at the map's own resolution, for telling points on them
+    /// from points on people: (origin, resolution, occupied cells).
+    fine: (DVec3, f64, HashSet<(i64, i64)>),
 }
 
 impl Map {
@@ -81,16 +92,32 @@ impl Map {
         );
         let mut grid = VoxelGrid::new(origin, res * k as f64, [w.div_ceil(k), h.div_ceil(k), 1])
             .expect("map geometry");
+        let mut fine = HashSet::new();
         for (i, v) in m["data"].as_array().expect("map data").iter().enumerate() {
             let v = v.as_i64().unwrap_or(-1);
             if v >= 50 || (v < 0 && unknown_is_wall) {
                 grid.set_occupied_cell([i % w / k, i / w / k, 0], true);
             }
+            if v >= 50 {
+                fine.insert(((i % w) as i64, (i / w) as i64));
+            }
         }
         Self {
             grid: Arc::new(grid),
             z: res * k as f64 * 0.5,
+            fine: (origin, res, fine),
         }
+    }
+
+    /// Whether `p` is on a wall: within a cell of one at the map's own
+    /// resolution.
+    fn on_wall(&self, p: DVec3) -> bool {
+        let (origin, res, cells) = &self.fine;
+        let (i, j) = (
+            ((p.x - origin.x) / res).floor() as i64,
+            ((p.y - origin.y) / res).floor() as i64,
+        );
+        (-1..=1).any(|di| (-1..=1).any(|dj| cells.contains(&(i + di, j + dj))))
     }
 
     /// How far a beam from `o` along (c, s) goes before a wall (or the
@@ -118,6 +145,9 @@ struct Options {
     unknown_is_wall: bool,
     cell: f64,
     max_person_speed: f64,
+    gate: f64,
+    accel: f64,
+    confirm: u32,
 }
 
 impl Options {
@@ -148,6 +178,9 @@ impl Options {
             unknown_is_wall: args.iter().any(|a| a == "--unknown-is-wall"),
             cell: flag("--cell", 0.4),
             max_person_speed: flag("--max-person-speed", 0.0),
+            gate: flag("--gate", 0.0),
+            accel: flag("--accel", 1.0),
+            confirm: flag("--confirm", 2.0) as u32,
         }
     }
 }
@@ -213,6 +246,74 @@ fn capped(tracks: &[Track3DSnapshot], max: f64) -> Vec<Track3DSnapshot> {
         .collect()
 }
 
+/// People among a cloud's points seen from above (`points`, the robot's
+/// frame), for a 3D lidar: the points off the map's walls, joined when
+/// within 0.3 m of each other; a group of at least 10 points up to 1.2 m
+/// across, and (when the points have heights) at least 0.6 m from its
+/// lowest point to its highest, is a person, at its middle. Unlike the
+/// nearest return per beam, this keeps the points of people seen past
+/// others' shoulders or between them, by the lidar's other rings; the
+/// height leaves out bags, carts' edges and what lies on stalls.
+fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64) -> Vec<DVec3> {
+    let (c, s) = (yaw.cos(), yaw.sin());
+    let pts: Vec<DVec3> = v["points"]
+        .as_array()
+        .expect("points")
+        .iter()
+        .map(|p| {
+            let (x, y) = (p[0].as_f64().expect("x"), p[1].as_f64().expect("y"));
+            let z = p.get(2).and_then(|z| z.as_f64()).unwrap_or(f64::NAN);
+            DVec3::new(o.x + c * x - s * y, o.y + s * x + c * y, z)
+        })
+        .filter(|p| !map.on_wall(*p))
+        .collect();
+    // Join points within LINK of each other (union-find over a LINK grid).
+    const LINK: f64 = 0.3;
+    let key = |p: &DVec3| ((p.x / LINK).floor() as i64, (p.y / LINK).floor() as i64);
+    let flat = |p: DVec3| p.truncate().extend(0.0);
+    let mut by_cell: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for (i, p) in pts.iter().enumerate() {
+        by_cell.entry(key(p)).or_default().push(i);
+    }
+    let mut parent: Vec<usize> = (0..pts.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for (i, p) in pts.iter().enumerate() {
+        let (kx, ky) = key(p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &j in by_cell.get(&(kx + dx, ky + dy)).map_or(&[][..], |v| v) {
+                    if j < i && flat(pts[j]).distance(flat(*p)) < LINK {
+                        let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                        parent[a] = b;
+                    }
+                }
+            }
+        }
+    }
+    let mut groups: std::collections::HashMap<usize, Vec<DVec3>> = Default::default();
+    for (i, p) in pts.iter().enumerate() {
+        let r = root(&mut parent, i);
+        groups.entry(r).or_default().push(*p);
+    }
+    groups
+        .into_values()
+        .filter(|g| {
+            let (lo, hi) = g
+                .iter()
+                .fold((g[0], g[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+            let tall = hi.z - lo.z >= 0.6 || lo.z.is_nan();
+            g.len() >= 10 && flat(lo).distance(flat(hi)) <= 1.2 && tall
+        })
+        .map(|g| flat(g.iter().copied().sum::<DVec3>() / g.len() as f64))
+        .collect()
+}
+
 /// 3 s of the plan every 0.1 s from `t`, as `[t, x, y]`.
 fn sample(tr: &Trajectory3, t: f64) -> Vec<[f64; 3]> {
     (0..=30)
@@ -233,6 +334,9 @@ fn main() {
         unknown_is_wall,
         cell,
         max_person_speed,
+        gate,
+        accel,
+        confirm,
     } = Options::parse(&args);
     let laser = Laser {
         beams: BEAMS,
@@ -240,7 +344,13 @@ fn main() {
         noise_m: 0.0,
         legs: false,
     };
-    let mut senses = Senses::with(laser);
+    let mut tracker = Cartesian3DTrackerConfig {
+        max_association_distance_m: Some(gate).filter(|g| *g > 0.0),
+        accel_spectral_density: accel,
+        ..Default::default()
+    };
+    tracker.common.confirm_min_observation_times = confirm;
+    let mut senses = Senses::with_tracker(laser, tracker);
     let planner = SpaceTimeAstar {
         max_duration_s: 30.0,
         max_expansions: 60_000,
@@ -286,7 +396,11 @@ fn main() {
             v["vy"].as_f64().unwrap_or(0.0),
             0.0,
         );
-        senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
+        if v.get("points").is_some() {
+            senses.track(detect_points(&v, map, o, yaw), t);
+        } else {
+            senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
+        }
         let mut reply = serde_json::json!({
             // The tracks the forecast is made of (not tentative ones).
             "tracks": senses

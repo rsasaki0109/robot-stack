@@ -284,10 +284,14 @@ impl Senses {
     }
 
     pub(crate) fn with(laser: Laser) -> Self {
+        Self::with_tracker(laser, Cartesian3DTrackerConfig::default())
+    }
+
+    pub(crate) fn with_tracker(laser: Laser, config: Cartesian3DTrackerConfig) -> Self {
         Self {
             laser,
             last: Vec::new(),
-            tracker: Cartesian3DTracker::new(Cartesian3DTrackerConfig::default()).expect("tracker"),
+            tracker: Cartesian3DTracker::new(config).expect("tracker"),
             sequence: 0,
             snapshots: Vec::new(),
             detections: Vec::new(),
@@ -326,7 +330,12 @@ impl Senses {
     /// through the detector into the tracker.
     pub(crate) fn observe(&mut self, o: DVec3, ranges: &[(f64, f64)], t: f64) {
         let laser = self.laser;
-        self.detections = detect(&laser, o, ranges);
+        self.track(detect(&laser, o, ranges), t);
+    }
+
+    /// People found some other way at `t`, into the tracker.
+    pub(crate) fn track(&mut self, detections: Vec<DVec3>, t: f64) {
+        self.detections = detections;
         let batch = ObservationBatch3D {
             sensor_id: SensorId::new(0),
             sequence: self.sequence,

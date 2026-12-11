@@ -1,28 +1,85 @@
 CrowdBot_v2 (Zenodo 10.5281/zenodo.17694140, CC BY 4.0), processed_1203_manual_defaced, 2021-12-03
-python3 scripts/crowdbot_perception.py DATA SEQ
 
+## 2D scan: python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom
 defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2237 cells of 0.1 m
-within 7 m, per frame: 25.9 reference people, 27.5 tracks
-recall 33.9%  precision 31.9%  (match within 0.5 m)
-seen by the scan at all: 42.4% of reference people; recall among them 62.6%
-velocity error: all median 0.29 m/s, 90th 1.77 m/s (n 4453)
-velocity error: moving (> 0.3 m/s) median 0.31 m/s, 90th 1.41 m/s (n 2753)
-where they are 1s later: brain's constant velocity median 0.42 m, 90th 1.82 m (n 4338)
-   the same, but standing still when faster than 1.5 m/s median 0.38 m, 90th 1.01 m (n 4338)
-   standing still median 0.47 m, 90th 0.92 m (n 4338); reference's constant velocity median 0.14 m, 90th 0.30 m (n 3849)
-where they are 2s later: brain's constant velocity median 0.79 m, 90th 3.38 m (n 3221)
-   the same, but standing still when faster than 1.5 m/s median 0.69 m, 90th 1.88 m (n 3221)
-   standing still median 0.85 m, 90th 1.76 m (n 3221); reference's constant velocity median 0.33 m, 90th 0.76 m (n 2853)
+within 7 m, per frame: 25.9 reference people, 39.4 tracks
+recall 40.0%  precision 26.3%  (match within 0.5 m)
+seen by the scan at all: 42.4% of reference people; recall among them 66.0%
+velocity error: all median 0.34 m/s, 90th 2.21 m/s (n 5154)
+velocity error: moving (> 0.3 m/s) median 0.33 m/s, 90th 1.60 m/s (n 2962)
+where they are 1s later: brain's constant velocity median 0.48 m, 90th 2.27 m (n 5015)
+   the same, but standing still when faster than 1.5 m/s median 0.40 m, 90th 1.05 m (n 5015)
+   standing still median 0.46 m, 90th 0.93 m (n 5015); reference's constant velocity median 0.14 m, 90th 0.30 m (n 4441)
+where they are 2s later: brain's constant velocity median 0.88 m, 90th 4.33 m (n 3679)
+   the same, but standing still when faster than 1.5 m/s median 0.70 m, 90th 1.98 m (n 3679)
+   standing still median 0.76 m, 90th 1.73 m (n 3679); reference's constant velocity median 0.31 m, 90th 0.75 m (n 3261)
 
+## 3D points: ... --points --zband=-0.1,1.4
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 32.1 tracks
+recall 49.8%  precision 40.2%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 54.1%
+velocity error: all median 0.19 m/s, 90th 1.24 m/s (n 5688)
+velocity error: moving (> 0.3 m/s) median 0.20 m/s, 90th 1.02 m/s (n 2752)
+where they are 1s later: brain's constant velocity median 0.32 m, 90th 1.37 m (n 5499)
+   the same, but standing still when faster than 1.5 m/s median 0.30 m, 90th 0.85 m (n 5499)
+   standing still median 0.37 m, 90th 0.91 m (n 5499); reference's constant velocity median 0.14 m, 90th 0.30 m (n 4677)
+where they are 2s later: brain's constant velocity median 0.57 m, 90th 2.59 m (n 3806)
+   the same, but standing still when faster than 1.5 m/s median 0.52 m, 90th 1.55 m (n 3806)
+   standing still median 0.54 m, 90th 1.73 m (n 3806); reference's constant velocity median 0.29 m, 90th 0.73 m (n 3273)
+
+## 3D points, tracker: ... --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 31.6 tracks
+recall 51.6%  precision 42.3%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 54.6%
+velocity error: all median 0.15 m/s, 90th 0.44 m/s (n 5901)
+velocity error: moving (> 0.3 m/s) median 0.17 m/s, 90th 0.46 m/s (n 2819)
+where they are 1s later: brain's constant velocity median 0.28 m, 90th 0.67 m (n 5740)
+   the same, but standing still when faster than 1.5 m/s median 0.28 m, 90th 0.67 m (n 5740)
+   standing still median 0.36 m, 90th 0.90 m (n 5740); reference's constant velocity median 0.13 m, 90th 0.30 m (n 4901)
+where they are 2s later: brain's constant velocity median 0.50 m, 90th 1.19 m (n 3945)
+   the same, but standing still when faster than 1.5 m/s median 0.50 m, 90th 1.19 m (n 3945)
+   standing still median 0.51 m, 90th 1.73 m (n 3945); reference's constant velocity median 0.29 m, 90th 0.72 m (n 3418)
+
+## 2D scan: python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom
 defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 2919 cells of 0.1 m
-within 7 m, per frame: 21.8 reference people, 14.2 tracks
-recall 15.2%  precision 23.2%  (match within 0.5 m)
-seen by the scan at all: 19.5% of reference people; recall among them 64.2%
-velocity error: all median 0.30 m/s, 90th 1.57 m/s (n 2234)
-velocity error: moving (> 0.3 m/s) median 0.35 m/s, 90th 1.61 m/s (n 1561)
-where they are 1s later: brain's constant velocity median 0.43 m, 90th 1.61 m (n 2239)
-   the same, but standing still when faster than 1.5 m/s median 0.40 m, 90th 1.16 m (n 2239)
-   standing still median 0.61 m, 90th 1.12 m (n 2239); reference's constant velocity median 0.14 m, 90th 0.28 m (n 2003)
-where they are 2s later: brain's constant velocity median 0.84 m, 90th 2.94 m (n 1823)
-   the same, but standing still when faster than 1.5 m/s median 0.79 m, 90th 2.16 m (n 1823)
-   standing still median 1.23 m, 90th 2.16 m (n 1823); reference's constant velocity median 0.36 m, 90th 0.74 m (n 1643)
+within 7 m, per frame: 21.8 reference people, 20.2 tracks
+recall 18.2%  precision 19.6%  (match within 0.5 m)
+seen by the scan at all: 19.5% of reference people; recall among them 67.1%
+velocity error: all median 0.36 m/s, 90th 1.91 m/s (n 2678)
+velocity error: moving (> 0.3 m/s) median 0.37 m/s, 90th 1.72 m/s (n 1778)
+where they are 1s later: brain's constant velocity median 0.51 m, 90th 1.96 m (n 2649)
+   the same, but standing still when faster than 1.5 m/s median 0.43 m, 90th 1.17 m (n 2649)
+   standing still median 0.59 m, 90th 1.11 m (n 2649); reference's constant velocity median 0.14 m, 90th 0.28 m (n 2375)
+where they are 2s later: brain's constant velocity median 0.95 m, 90th 3.81 m (n 2149)
+   the same, but standing still when faster than 1.5 m/s median 0.80 m, 90th 2.23 m (n 2149)
+   standing still median 1.17 m, 90th 2.12 m (n 2149); reference's constant velocity median 0.34 m, 90th 0.71 m (n 1942)
+
+## 3D points: ... --points --zband=-0.1,1.4
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 19.3 tracks
+recall 33.4%  precision 37.7%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 53.0%
+velocity error: all median 0.20 m/s, 90th 1.58 m/s (n 4590)
+velocity error: moving (> 0.3 m/s) median 0.23 m/s, 90th 1.59 m/s (n 2217)
+where they are 1s later: brain's constant velocity median 0.34 m, 90th 1.68 m (n 4612)
+   the same, but standing still when faster than 1.5 m/s median 0.32 m, 90th 0.91 m (n 4612)
+   standing still median 0.40 m, 90th 1.09 m (n 4612); reference's constant velocity median 0.12 m, 90th 0.27 m (n 3954)
+where they are 2s later: brain's constant velocity median 0.61 m, 90th 3.25 m (n 3414)
+   the same, but standing still when faster than 1.5 m/s median 0.53 m, 90th 1.55 m (n 3414)
+   standing still median 0.58 m, 90th 2.12 m (n 3414); reference's constant velocity median 0.26 m, 90th 0.65 m (n 2952)
+
+## 3D points, tracker: ... --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 17.7 tracks
+recall 34.4%  precision 42.2%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 54.8%
+velocity error: all median 0.17 m/s, 90th 0.48 m/s (n 4817)
+velocity error: moving (> 0.3 m/s) median 0.20 m/s, 90th 0.51 m/s (n 2325)
+where they are 1s later: brain's constant velocity median 0.29 m, 90th 0.75 m (n 4764)
+   the same, but standing still when faster than 1.5 m/s median 0.29 m, 90th 0.76 m (n 4764)
+   standing still median 0.40 m, 90th 1.09 m (n 4764); reference's constant velocity median 0.12 m, 90th 0.26 m (n 4150)
+where they are 2s later: brain's constant velocity median 0.49 m, 90th 1.23 m (n 3533)
+   the same, but standing still when faster than 1.5 m/s median 0.49 m, 90th 1.23 m (n 3533)
+   standing still median 0.65 m, 90th 2.10 m (n 3533); reference's constant velocity median 0.26 m, 90th 0.63 m (n 3108)

@@ -58,10 +58,11 @@ def load(data, seq):
     return ts - ts[0], tf["position"][:, :2], yaw, tf["x_vel"], tracks
 
 
-def band(data, seq, f, zband):
-    """The frame's points in the height band (odom frame, x y)."""
+def band(data, seq, f, zband, xyz=False):
+    """The frame's points in the height band (odom frame, x y [z])."""
     p = np.load(f"{data}/lidars/{seq}/{f:05d}.npy")
-    return p[(p[:, 2] >= zband[0]) & (p[:, 2] <= zband[1])][:, :2]
+    p = p[(p[:, 2] >= zband[0]) & (p[:, 2] <= zband[1])]
+    return p if xyz else p[:, :2]
 
 
 def scan(pts, pos, yaw):
@@ -182,8 +183,14 @@ def main():
     ap.add_argument("data")
     ap.add_argument("seq")
     ap.add_argument("--brain", default="target/release/examples/nav_brain")
+    ap.add_argument("--brain-args", default="", help="the brain's flags, e.g. '--gate 0.5 --accel 0.3 --confirm 3'")
     ap.add_argument("--zband", default="-0.1,0.7", help="height band of the cloud (m, odom z)")
     ap.add_argument("--no-map", action="store_true", help="no static map: everything seen may be a person")
+    ap.add_argument(
+        "--points",
+        action="store_true",
+        help="give the brain the band's points (a 3D lidar's detector) instead of a 2D scan",
+    )
     ap.add_argument("--gif", help="also draw what the brain sees to this GIF")
     ap.add_argument("--gif-span", default="20,32", help="from,to (s) of the GIF")
     args = ap.parse_args()
@@ -192,7 +199,8 @@ def main():
     step = max(1, round(1.0 / HZ / np.median(np.diff(ts))))
     # The few frames the dataset has no cloud for are skipped.
     frames = [f for f in range(0, len(ts), step) if os.path.exists(f"{args.data}/lidars/{args.seq}/{f:05d}.npy")]
-    clouds = {f: band(args.data, args.seq, f, zband) for f in frames}
+    clouds3 = {f: band(args.data, args.seq, f, zband, xyz=True) for f in frames}
+    clouds = {f: p[:, :2] for f, p in clouds3.items()}
     m, n_static = static_map(frames, pos, yaw, clouds)
     if args.no_map:
         m["data"] = [0] * len(m["data"])
@@ -201,7 +209,7 @@ def main():
 
     gif_from, gif_to = (float(v) for v in args.gif_span.split(","))
     pictures = []
-    brain = subprocess.Popen([args.brain], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    brain = subprocess.Popen([args.brain, *args.brain_args.split()], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     brain.stdin.write(json.dumps({"map": m}) + "\n")
     stats = defaultdict(list)
     for f in frames:
@@ -220,6 +228,18 @@ def main():
             "ranges": [float(r) if math.isfinite(r) else None for r in ranges],
             "plan": False,
         }
+        if args.points:
+            # The band's points within range, in the robot's frame (height
+            # as recorded), one per 5 cm cell.
+            p3 = clouds3[f]
+            d = p3[:, :2] - pos[f]
+            keep = np.hypot(d[:, 0], d[:, 1]) < RANGE
+            d, z = d[keep], p3[keep, 2]
+            local = np.c_[c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1], z]
+            local = np.unique(np.round(local / 0.05).astype(int), axis=0) * 0.05
+            for k in ("angle_min", "angle_increment", "range_max", "ranges"):
+                del line[k]
+            line["points"] = local.round(3).tolist()
         brain.stdin.write(json.dumps(line) + "\n")
         brain.stdin.flush()
         out = json.loads(brain.stdout.readline())
