@@ -18,6 +18,9 @@ collision is any moment closer than 0.5 m.
     python3 scripts/nav2_thor.py thor_crossings.json results.jsonl
 
 `NAV2_HOLONOMIC=1` lets the base also move sideways (`linear.y`);
+`NAV2_UNITREE=1` speaks a Go2's interface (sport requests, sportmodestate);
+`NAV2_CLOUD=1` gives the laser as a point cloud on `utlidar/cloud`;
+`NAV2_NO_MAP=1` leaves `/map` and `map` -> `odom` to a SLAM node;
 `NAV2_WATCH=1` lets the people walk the second before the start while the
 robot waits (the export's "before"). Anything that answers
 NavigateToPose can drive in place of Nav2, e.g. `scripts/ros2/brain_node.py`.
@@ -43,7 +46,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, PointCloud2, PointField
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 DT = 0.05  # simulation step (s)
@@ -69,6 +72,11 @@ if UNITREE:
     from unitree_go.msg import SportModeState
 
     HOLONOMIC = True
+# NAV2_CLOUD=1: the laser comes out as a point cloud on utlidar/cloud (frame
+# utlidar_lidar), as a Go2's lidar's does, not as /scan.
+CLOUD = os.environ.get("NAV2_CLOUD") == "1"
+# NAV2_NO_MAP=1: no /map and no map -> odom, for a SLAM node to make them.
+NO_MAP = os.environ.get("NAV2_NO_MAP") == "1"
 
 
 def stamp(t):
@@ -89,6 +97,7 @@ class Sim(Node):
         self.clock_pub = self.create_publisher(Clock, "/clock", 10)
         self.odom_pub = self.create_publisher(Odometry, "/odom", 10)
         self.scan_pub = self.create_publisher(LaserScan, "/scan", 10)
+        self.cloud_pub = self.create_publisher(PointCloud2, "utlidar/cloud", 10)
         latched = QoSProfile(
             depth=1,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
@@ -112,7 +121,10 @@ class Sim(Node):
             self.create_client(ClearEntireCostmap, "/local_costmap/clear_entirely_local_costmap"),
         ]
         fixed = []
-        for parent, child in (("map", "odom"), ("base_link", "base_scan"), ("base_link", "base_footprint")):
+        links = [("base_link", "base_scan"), ("base_link", "base_footprint"), ("base_link", "utlidar_lidar")]
+        if not NO_MAP:
+            links.append(("map", "odom"))
+        for parent, child in links:
             tf = TransformStamped()
             tf.header.frame_id = parent
             tf.child_frame_id = child
@@ -160,7 +172,8 @@ class Sim(Node):
         m.info.origin.position.y = float(exp["origin"][1])
         m.info.origin.orientation.w = 1.0
         m.data = [100 if o else 0 for o in occ.flatten()]
-        self.map_pub.publish(m)
+        if not NO_MAP:
+            self.map_pub.publish(m)
 
     def scan(self, people):
         """Ranges from the robot over BEAMS directions, against the walls
@@ -239,8 +252,29 @@ class Sim(Node):
             s.angle_increment = 2 * math.pi / BEAMS
             s.range_min = 0.05
             s.range_max = RANGE_MAX
-            s.ranges = [float(r) for r in self.scan(people)]
-            self.scan_pub.publish(s)
+            ranges = self.scan(people)
+            if CLOUD:
+                self.cloud_pub.publish(self.cloud(ranges, t))
+            else:
+                s.ranges = [float(r) for r in ranges]
+                self.scan_pub.publish(s)
+
+    def cloud(self, ranges, t):
+        """The scan's hits as points 0.1 m above and below the laser's plane
+        (a lidar sees bodies at several heights), in utlidar_lidar."""
+        a = np.linspace(-math.pi, math.pi, BEAMS, endpoint=False)
+        hit = ranges < RANGE_MAX - 1e-6
+        r, a = ranges[hit], a[hit]
+        pts = [np.stack([r * np.cos(a), r * np.sin(a), np.full_like(r, z)], axis=1) for z in (-0.1, 0.0, 0.1)]
+        pts = np.concatenate(pts).astype(np.float32)
+        c = PointCloud2()
+        c.header.stamp = stamp(t)
+        c.header.frame_id = "utlidar_lidar"
+        c.height, c.width = 1, len(pts)
+        c.fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1) for i, n in enumerate("xyz")]
+        c.is_bigendian, c.point_step, c.row_step, c.is_dense = False, 12, 12 * len(pts), True
+        c.data = pts.tobytes()
+        return c
 
     def step(self, people):
         """Publish the world at t, wait (RTF), then move the robot by the
@@ -274,8 +308,9 @@ def main():
     ex = MultiThreadedExecutor(num_threads=4)
     ex.add_node(sim)
     threading.Thread(target=ex.spin, daemon=True).start()
-    sim.pose = [0.0, 0.0, 0.0]
     first = data["crossings"][0]
+    # Start where the first crossing starts (a SLAM map starts there too).
+    sim.pose = [float(first["start"][0]), float(first["start"][1]), 0.0]
     sim.set_map(data["experiments"][first["exp"]])
     # Let Nav2 come up on the clock.
     while not sim.nav.wait_for_server(timeout_sec=0.0):

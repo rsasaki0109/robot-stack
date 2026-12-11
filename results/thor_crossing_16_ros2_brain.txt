@@ -11,6 +11,7 @@
   ros2-holonomic           5.6%   3.1-  9.7 %     100%       8.2s           0.48m
   ros2-holonomic-watch       5.6%   3.1-  9.7 %     100%       8.2s           0.49m
   ros2-go2-sport           3.6%   1.7-  7.2 %     100%       8.3s           0.47m
+  ros2-go2-launch          4.6%   2.4-  8.5 %     100%       8.5s           0.49m
 == paired: only static collided 50, only cv collided 0, exact McNemar p = 1.776e-15
 == paired: only static collided 50, only tracked collided 2, exact McNemar p = 6.124e-13
 == paired: only static collided 21, only nav2-dwb collided 24, exact McNemar p = 0.766
@@ -21,6 +22,7 @@
 == paired: only static collided 45, only ros2-holonomic collided 5, exact McNemar p = 4.21e-09
 == paired: only static collided 46, only ros2-holonomic-watch collided 6, exact McNemar p = 1.033e-08
 == paired: only static collided 47, only ros2-go2-sport collided 3, exact McNemar p = 3.708e-11
+== paired: only static collided 46, only ros2-go2-launch collided 4, exact McNemar p = 4.462e-10
 == paired: only cv collided 0, only tracked collided 2, exact McNemar p = 0.5
 == paired: only cv collided 0, only nav2-dwb collided 53, exact McNemar p = 2.22e-16
 == paired: only cv collided 0, only ros2-diff collided 35, exact McNemar p = 5.821e-11
@@ -30,6 +32,7 @@
 == paired: only cv collided 0, only ros2-holonomic collided 10, exact McNemar p = 0.001953
 == paired: only cv collided 0, only ros2-holonomic-watch collided 10, exact McNemar p = 0.001953
 == paired: only cv collided 0, only ros2-go2-sport collided 6, exact McNemar p = 0.03125
+== paired: only cv collided 0, only ros2-go2-launch collided 8, exact McNemar p = 0.007812
 == paired: only tracked collided 1, only nav2-dwb collided 52, exact McNemar p = 1.199e-14
 == paired: only tracked collided 1, only ros2-diff collided 34, exact McNemar p = 2.095e-09
 == paired: only tracked collided 2, only ros2-diff-nolimits collided 38, exact McNemar p = 1.493e-09
@@ -38,6 +41,7 @@
 == paired: only tracked collided 2, only ros2-holonomic collided 10, exact McNemar p = 0.03857
 == paired: only tracked collided 1, only ros2-holonomic-watch collided 9, exact McNemar p = 0.02148
 == paired: only tracked collided 2, only ros2-go2-sport collided 6, exact McNemar p = 0.2891
+== paired: only tracked collided 2, only ros2-go2-launch collided 8, exact McNemar p = 0.1094
 == paired: only nav2-dwb collided 34, only ros2-diff collided 16, exact McNemar p = 0.01535
 == paired: only nav2-dwb collided 29, only ros2-diff-nolimits collided 14, exact McNemar p = 0.03154
 == paired: only nav2-dwb collided 37, only ros2-diff-preturn collided 12, exact McNemar p = 0.0004698
@@ -45,24 +49,32 @@
 == paired: only nav2-dwb collided 47, only ros2-holonomic collided 4, exact McNemar p = 2.416e-10
 == paired: only nav2-dwb collided 48, only ros2-holonomic-watch collided 5, exact McNemar p = 7.077e-10
 == paired: only nav2-dwb collided 50, only ros2-go2-sport collided 3, exact McNemar p = 5.52e-12
+== paired: only nav2-dwb collided 49, only ros2-go2-launch collided 4, exact McNemar p = 7.054e-11
 == paired: only ros2-diff collided 10, only ros2-diff-nolimits collided 13, exact McNemar p = 0.6776
 == paired: only ros2-diff collided 17, only ros2-diff-preturn collided 10, exact McNemar p = 0.2478
 == paired: only ros2-diff collided 17, only ros2-diff-lookahead collided 8, exact McNemar p = 0.1078
 == paired: only ros2-diff collided 26, only ros2-holonomic collided 1, exact McNemar p = 4.172e-07
 == paired: only ros2-diff collided 28, only ros2-holonomic-watch collided 3, exact McNemar p = 4.649e-06
 == paired: only ros2-diff collided 32, only ros2-go2-sport collided 3, exact McNemar p = 4.177e-07
+== paired: only ros2-diff collided 30, only ros2-go2-launch collided 3, exact McNemar p = 1.401e-06
 == paired: only ros2-diff-nolimits collided 16, only ros2-diff-preturn collided 6, exact McNemar p = 0.05248
 == paired: only ros2-diff-nolimits collided 17, only ros2-diff-lookahead collided 5, exact McNemar p = 0.0169
 == paired: only ros2-diff-nolimits collided 32, only ros2-holonomic collided 4, exact McNemar p = 1.942e-06
 == paired: only ros2-diff-nolimits collided 34, only ros2-holonomic-watch collided 6, exact McNemar p = 8.365e-06
 == paired: only ros2-diff-nolimits collided 35, only ros2-go2-sport collided 3, exact McNemar p = 6.678e-08
+== paired: only ros2-diff-nolimits collided 33, only ros2-go2-launch collided 3, exact McNemar p = 2.272e-07
 == paired: only ros2-diff-preturn collided 9, only ros2-diff-lookahead collided 7, exact McNemar p = 0.8036
 == paired: only ros2-diff-preturn collided 23, only ros2-holonomic collided 5, exact McNemar p = 0.0009122
 == paired: only ros2-diff-preturn collided 24, only ros2-holonomic-watch collided 6, exact McNemar p = 0.001431
 == paired: only ros2-diff-preturn collided 24, only ros2-go2-sport collided 2, exact McNemar p = 1.049e-05
+== paired: only ros2-diff-preturn collided 22, only ros2-go2-launch collided 2, exact McNemar p = 3.588e-05
 == paired: only ros2-diff-lookahead collided 21, only ros2-holonomic collided 5, exact McNemar p = 0.002494
 == paired: only ros2-diff-lookahead collided 22, only ros2-holonomic-watch collided 6, exact McNemar p = 0.003719
 == paired: only ros2-diff-lookahead collided 22, only ros2-go2-sport collided 2, exact McNemar p = 3.588e-05
+== paired: only ros2-diff-lookahead collided 21, only ros2-go2-launch collided 3, exact McNemar p = 0.0002772
 == paired: only ros2-holonomic collided 4, only ros2-holonomic-watch collided 4, exact McNemar p = 1
 == paired: only ros2-holonomic collided 8, only ros2-go2-sport collided 4, exact McNemar p = 0.3877
+== paired: only ros2-holonomic collided 6, only ros2-go2-launch collided 4, exact McNemar p = 0.7539
 == paired: only ros2-holonomic-watch collided 7, only ros2-go2-sport collided 3, exact McNemar p = 0.3438
+== paired: only ros2-holonomic-watch collided 7, only ros2-go2-launch collided 5, exact McNemar p = 0.7744
+== paired: only ros2-go2-sport collided 2, only ros2-go2-launch collided 4, exact McNemar p = 0.6875

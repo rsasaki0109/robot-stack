@@ -41,7 +41,7 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformListener
@@ -93,7 +93,10 @@ class Brain(Node):
             reliability=ReliabilityPolicy.RELIABLE,
         )
         self.create_subscription(OccupancyGrid, "/map", self.on_map, latched, callback_group=group)
-        self.create_subscription(LaserScan, "/scan", self.on_scan, 10, callback_group=group)
+        # Best effort, as laser drivers and pointcloud_to_laserscan publish.
+        self.create_subscription(
+            LaserScan, "/scan", self.on_scan, qos_profile_sensor_data, callback_group=group
+        )
         self.create_subscription(Odometry, "/odom", self.on_odom, 10, callback_group=group)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal_pose, 10, callback_group=group)
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)

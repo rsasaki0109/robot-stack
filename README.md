@@ -551,6 +551,7 @@ not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
 | **this brain**, turning ahead (defaults) | differential drive | **13.7 %** (9.6-19.2) | 100 % | 8.8 s |
 | **this brain** | holonomic | **5.6 %** (3.1-9.7) | 100 % | 8.2 s |
 | **this brain**, through the Go2's own interface | holonomic | **3.6 %** (1.7-7.2) | 100 % | 8.3 s |
+| **this brain**, `go2.launch.py`, lidar as a point cloud | holonomic | **4.6 %** (2.4-8.5) | 100 % | 8.5 s |
 | (the same brain moving as its plan, no ROS) | point | 1.5 % (0.5-4.4) | 100 % | 7.9 s |
 
 Paired, on the same differential drive, only Nav2 collided in 38 and only
@@ -591,16 +592,29 @@ crossings ([outcomes](results/thor_crossing_16_ros2_brain_go2_sport.jsonl)):
 (5.6 %; 7 against 3, p = 0.34), against Nav2 DWB 50 against 3
 (p = 6e-12).
 
+`scripts/ros2/go2.launch.py` starts everything between a Go2 and a goal:
+- `pointcloud_to_laserscan`: the lidar's cloud (`utlidar/cloud`) to `/scan`;
+- slam_toolbox: `/map` and `map` → `odom`;
+- the bridge and the brain.
+
 ```bash
-python3 scripts/ros2/go2_sport_bridge.py
-python3 scripts/ros2/brain_node.py --ros-args -p holonomic:=true \
-    -p brain:=target/release/examples/nav_brain -p brain_args:="--radius 0.35"
+cargo build --release --example nav_brain --features navigation,perception
+ros2 launch scripts/ros2/go2.launch.py
+ros2 topic pub --once /goal_pose geometry_msgs/PoseStamped \
+    "{header: {frame_id: map}, pose: {position: {x: 3.0, y: 0.0}}}"
 ```
 
-On a Go2, the laser and the map still have to come from somewhere:
-- the lidar's point cloud (`utlidar/cloud`) becomes `/scan` through
-  `pointcloud_to_laserscan`;
-- a SLAM node (slam_toolbox) gives `/map` and `map` → `odom`.
+With the simulator's lidar as a point cloud (`NAV2_CLOUD=1`) and its map
+given (`slam:=false`), the whole launch ran the 197 crossings
+([outcomes](results/thor_crossing_16_ros2_brain_go2_launch.jsonl)):
+4.6 %, the same as the bridge alone (2 against 4, p = 0.69), and against
+Nav2 DWB 49 against 4 (p = 7e-11).
+
+With SLAM on (`NAV2_NO_MAP=1`), the robot set off and then stopped: people
+who stand still for a while are mapped as walls, and among them there was
+no plan. As with Nav2, map the place first while it is empty, then let
+SLAM localise on that map (`slam_mode:=localization map_file:=PATH`, not
+tried here).
 
 The community [go2_ros2_sdk](https://github.com/abizovnuralem/go2_ros2_sdk)
 already publishes `/scan`, runs slam_toolbox and takes `/cmd_vel`. There,
