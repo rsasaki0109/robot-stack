@@ -12,6 +12,17 @@ across floors, in space and time around where people will be, on scanned
 photographs of Mip-NeRF 360 and Mega-NeRF's rubble site) and, for the
 numbers, with real people (THÖR). Click a GIF for its repository.
 
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
+<img src="docs/media/thor_collisions_light.png" width="100%" alt="Collisions on 197 THÖR crossings: real Nav2 MPPI 46.2 %, a Nav2-style navigator 38.6 %, real Nav2 DWB 27.4 %, our planner with people as still obstacles 25.9 %; on a forecast, a Go2 in MuJoCo on its own laser 10.7 % (8.8 % planned for its response), a point robot on its own laser 1.5 %, on motion capture 0.5 %">
+</picture>
+
+Crossing a room through people recorded in THÖR, a point robot that plans
+on where people will be collides in 1 to 3 of 197 crossings, and a legged
+Go2 in a physics simulator in about one in ten; Nav2, planning on where
+they stand, in 54 to 91 ([details](#without-the-crossings-that-start-in-contact);
+`scripts/thor_chart.py` draws it).
+
 <table>
 <tr>
 <td colspan="2"><a href="https://github.com/rsasaki0109/robot-mission#planning-once-or-replanning-among-people"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-mission/main/docs/media/mission_crowd.gif" width="100%" alt="The same mission planned once, replanned every second, and with people as still obstacles"></a></td>
