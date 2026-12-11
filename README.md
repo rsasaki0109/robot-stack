@@ -522,6 +522,48 @@ no clutter, bags or furniture. Localization is perfect, as it was for Nav2.
 The laser is simulated from the recorded people, since a recorded laser
 would see from the recording robot's place, not ours.
 
+### In ROS 2, in Nav2's place
+
+`scripts/ros2/brain_node.py` puts the same brain on ROS 2. It answers Nav2's
+own `NavigateToPose` action (and `/goal_pose`), so whatever sends goals to
+Nav2 can send them to it. It reads `/map`, `/scan`, `/odom` and TF
+(`map` → `base_link`) and writes `/cmd_vel` and `/plan`. Behind it,
+`examples/nav_brain.rs` takes any occupancy grid and laser, tells people
+from the map's walls, tracks them, and plans in space and time around
+where they will be. Between plans the node follows the plan, as a
+differential drive or, with `holonomic:=true`, sideways too (a legged
+robot such as the Go2).
+
+```bash
+cargo build --release --example nav_brain --features navigation,perception
+python3 scripts/ros2/brain_node.py --ros-args -p use_sim_time:=true \
+    -p brain:=target/release/examples/nav_brain -p brain_args:="--radius 0.25 --limits 1,0,0,1.5"
+python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator real Nav2 ran in
+```
+
+In the simulator and on the crossings real Nav2 drove, on the 197 that do
+not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
+
+| through ROS 2 | base | collisions (95 % CI) | reached | mean time |
+|---|---|---:|---:|---:|
+| real Nav2, DWB | differential drive | 27.4 % (21.7-34.0) | 97 % | 10.3 s |
+| **this brain** | differential drive | **18.3 %** (13.5-24.3) | 100 % | 8.9 s |
+| **this brain** | holonomic | **5.6 %** (3.1-9.7) | 100 % | 8.2 s |
+| (the same brain moving as its plan, no ROS) | point | 1.5 % (0.5-4.4) | 100 % | 7.9 s |
+
+Paired, on the same differential drive, only Nav2 collided in 34 and only
+this brain in 16 (p = 0.015); on a base that can also step sideways, only
+Nav2 in 47 and only this brain in 4 (p = 2e-10). Most of what this brain
+loses against moving as its plan is the differential drive: it has to
+turn before it can dodge (on the same crossings, only the differential
+drive collided in 26, only the holonomic base in 1, p = 4e-7). Planning
+for the turn (`--limits 1,0,0,1.5`) changes nothing
+(18.3 % against 19.8 % without, p = 0.68). Neither does letting it watch
+the people for the second before it sets off (`NAV2_WATCH=1`), and the
+brain answers a scan within one simulator step (0.05 s), so latency is not
+it either. This is still the simulator, not a robot: the node has not
+driven real hardware.
+
 ### A legged robot in a physics simulator
 
 Above, the robot is a point that moves exactly where it plans. Here it is a

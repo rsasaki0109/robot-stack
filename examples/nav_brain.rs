@@ -1,0 +1,279 @@
+//! A navigation brain for any robot with a 2D laser, map and odometry,
+//! one JSON line each way: what `scripts/ros2/brain_node.py` puts between
+//! it and ROS 2 (`/map`, `/scan`, TF, `NavigateToPose` in; `/cmd_vel`
+//! out).
+//!
+//! - **In** (stdin), in any order:
+//!   - `{"map": {"resolution": m, "origin": [x, y], "width": n, "height":
+//!     n, "data": [0..100 or -1]}}`: an occupancy grid as ROS has it (row
+//!     by row from the origin; 50 and over, or unknown, is a wall);
+//!   - `{"goal": [x, y]}` (or `null` to stop);
+//!   - per scan: `{"t": s, "x": m, "y": m, "yaw": rad, "vx": m/s, "vy":
+//!     m/s, "angle_min": rad, "angle_increment": rad, "range_max": m,
+//!     "ranges": [m or null], "plan": bool}`: where the robot is in the
+//!     map frame, how fast it goes, and its laser in its own frame.
+//! - **Brain:** the scan is resampled to 360 beams in the map frame;
+//!   beams that end 0.2 m short of the map's walls are people, clustered
+//!   and tracked (`support/sense.rs`, `robot-perception`'s
+//!   `Cartesian3DTracker`); with `"plan": true` and a goal, a forecast of
+//!   the tracks (`bridge::forecast_from_tracks`) and `SpaceTimeAstar`
+//!   around where people will be, with the least-risk fallback.
+//! - **Out** (stdout), one line per scan: `{"tracks": [[x, y, vx, vy]],
+//!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
+//!   empty when there is none).
+//! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
+//!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
+//!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
+//!   for a differential drive).
+//!
+//! ```bash
+//! cargo build --release --example nav_brain --features navigation,perception
+//! ```
+
+#[path = "support/nav2.rs"]
+mod nav2;
+#[path = "support/sense.rs"]
+mod sense;
+#[path = "support/thor.rs"]
+mod thor;
+
+use std::io::{BufRead, Write};
+use std::sync::Arc;
+
+use glam::DVec3;
+use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
+use robot_stack::navigation::{
+    BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
+};
+use sense::{Laser, Senses};
+use thor::PED_RADIUS_M;
+
+const BEAMS: usize = 360;
+
+/// The map: walls for the planner and for telling people from walls.
+struct Map {
+    grid: Arc<VoxelGrid>,
+    /// The height (m) the planner plans at: the middle of its one layer.
+    z: f64,
+}
+
+impl Map {
+    fn from_json(m: &serde_json::Value) -> Self {
+        let f = |k: &str| m[k].as_f64().expect("map number");
+        let (w, h) = (f("width") as usize, f("height") as usize);
+        let res = f("resolution");
+        let origin = DVec3::new(
+            m["origin"][0].as_f64().expect("origin"),
+            m["origin"][1].as_f64().expect("origin"),
+            0.0,
+        );
+        let mut grid = VoxelGrid::new(origin, res, [w, h, 1]).expect("map geometry");
+        for (i, v) in m["data"].as_array().expect("map data").iter().enumerate() {
+            let v = v.as_i64().unwrap_or(-1);
+            if !(0..50).contains(&v) {
+                grid.set_occupied_cell([i % w, i / w, 0], true);
+            }
+        }
+        Self {
+            grid: Arc::new(grid),
+            z: res * 0.5,
+        }
+    }
+
+    /// How far a beam from `o` along (c, s) goes before a wall (or the
+    /// map's edge), stepped at a fifth of a cell.
+    fn range(&self, o: DVec3, c: f64, s: f64, max_m: f64) -> f64 {
+        let step = self.grid.resolution_m() * 0.2;
+        let mut r = step;
+        while r < max_m {
+            let p = DVec3::new(o.x + c * r, o.y + s * r, self.z);
+            match self.grid.cell_of(p) {
+                Some(cell) if !self.grid.is_occupied_cell(cell) => r += step,
+                _ => return r,
+            }
+        }
+        max_m
+    }
+}
+
+/// The flags (see the module docs).
+struct Options {
+    radius: f64,
+    speed: f64,
+    response: f64,
+    body_limits: Option<BodyLimits>,
+}
+
+impl Options {
+    fn parse(args: &[String]) -> Self {
+        let value = |name: &str| {
+            args.iter()
+                .position(|a| a == name)
+                .and_then(|i| args.get(i + 1))
+        };
+        let flag =
+            |name: &str, default: f64| value(name).and_then(|s| s.parse().ok()).unwrap_or(default);
+        Self {
+            radius: flag("--radius", 0.35),
+            speed: flag("--speed", 1.0),
+            response: flag("--response", 0.0),
+            body_limits: value("--limits").map(|s| {
+                let v: Vec<f64> = s
+                    .split(',')
+                    .map(|x| x.parse().expect("--limits F,S,B,T"))
+                    .collect();
+                BodyLimits {
+                    forward_mps: v[0],
+                    sideways_mps: v[1],
+                    backward_mps: v[2],
+                    turn_rate_rps: v[3],
+                }
+            }),
+        }
+    }
+}
+
+/// The scan, in the robot's frame, as (range, walls-only range) on the
+/// detector's 360 map-frame beams: each takes the robot's nearest beam, or
+/// nothing seen where the laser does not look.
+fn resample(
+    v: &serde_json::Value,
+    map: &Map,
+    o: DVec3,
+    yaw: f64,
+    laser: &Laser,
+) -> Vec<(f64, f64)> {
+    use std::f64::consts::{PI, TAU};
+    let a0 = v["angle_min"].as_f64().expect("angle_min");
+    let da = v["angle_increment"].as_f64().expect("angle_increment");
+    let max = v["range_max"]
+        .as_f64()
+        .unwrap_or(laser.range_m)
+        .min(laser.range_m);
+    let raw: Vec<f64> = v["ranges"]
+        .as_array()
+        .expect("ranges")
+        .iter()
+        .map(|r| r.as_f64().filter(|r| r.is_finite()).unwrap_or(max).min(max))
+        .collect();
+    let wall: Vec<f64> = (0..BEAMS)
+        .map(|k| {
+            let a = -PI + TAU * k as f64 / BEAMS as f64;
+            map.range(o, a.cos(), a.sin(), laser.range_m)
+        })
+        .collect();
+    (0..BEAMS)
+        .map(|k| {
+            let a = -PI + TAU * k as f64 / BEAMS as f64;
+            let local = (a - yaw - a0).rem_euclid(TAU);
+            let i = (local / da).round() as usize;
+            let r = raw.get(i).copied().unwrap_or(laser.range_m);
+            // Against the walls of the beam and its two neighbours: a beam
+            // past a wall's corner stops in the wall and not in the grid.
+            let near = wall[(k + BEAMS - 1) % BEAMS]
+                .min(wall[k])
+                .min(wall[(k + 1) % BEAMS]);
+            (r, near)
+        })
+        .collect()
+}
+
+/// 3 s of the plan every 0.1 s from `t`, as `[t, x, y]`.
+fn sample(tr: &Trajectory3, t: f64) -> Vec<[f64; 3]> {
+    (0..=30)
+        .filter_map(|k| {
+            let tt = t + 0.1 * f64::from(k);
+            tr.position_at(tt).map(|q| [tt, q.x, q.y])
+        })
+        .collect()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let Options {
+        radius,
+        speed,
+        response,
+        body_limits,
+    } = Options::parse(&args);
+    let laser = Laser {
+        beams: BEAMS,
+        range_m: 8.0,
+        noise_m: 0.0,
+        legs: false,
+    };
+    let mut senses = Senses::with(laser);
+    let planner = SpaceTimeAstar {
+        max_duration_s: 30.0,
+        max_expansions: 60_000,
+        fallback_risk_weight_s: 50.0,
+        response_s: response,
+        body_limits,
+        ..SpaceTimeAstar::default()
+    };
+    let config = TrackForecastConfig {
+        radius_m: PED_RADIUS_M,
+        dt_s: 0.1,
+        sigma_growth_mps: 0.15,
+        include_tentative: false,
+    };
+    let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let line = line.expect("stdin");
+        let v: serde_json::Value = serde_json::from_str(&line).expect("json line");
+        if let Some(m) = v.get("map") {
+            map = Some(Map::from_json(m));
+            continue;
+        }
+        if let Some(g) = v.get("goal") {
+            goal = g.as_array().map(|g| {
+                DVec3::new(
+                    g[0].as_f64().expect("goal x"),
+                    g[1].as_f64().expect("goal y"),
+                    0.0,
+                )
+            });
+            continue;
+        }
+        let Some(map) = &map else {
+            writeln!(out, "{{\"tracks\": [], \"plan\": []}}").expect("stdout");
+            out.flush().expect("flush");
+            continue;
+        };
+        let f = |k: &str| v[k].as_f64().expect("number");
+        let (t, o, yaw) = (f("t"), DVec3::new(f("x"), f("y"), 0.0), f("yaw"));
+        let vel = DVec3::new(
+            v["vx"].as_f64().unwrap_or(0.0),
+            v["vy"].as_f64().unwrap_or(0.0),
+            0.0,
+        );
+        senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
+        let mut reply = serde_json::json!({
+            "tracks": senses.snapshots.iter().map(|s| [s.position[0], s.position[1], s.velocity[0], s.velocity[1]]).collect::<Vec<_>>(),
+        });
+        if let (true, Some(g)) = (v["plan"].as_bool().unwrap_or(false), goal) {
+            let problem = NavProblem {
+                map: Arc::clone(&map.grid),
+                forecast: Arc::new(forecast_from_tracks(&senses.snapshots, t, 6.0, &config)),
+                start_m: DVec3::new(o.x, o.y, map.z),
+                start_t_s: t,
+                goal_m: DVec3::new(g.x, g.y, map.z),
+                goal_tolerance_m: 0.4,
+                robot_radius_m: radius,
+                limits: KinematicLimits {
+                    max_speed_mps: speed,
+                    max_vertical_speed_mps: 0.0,
+                },
+                risk_threshold: 0.05,
+            };
+            let plan = planner
+                .plan_from_pose(&problem, vel, yaw)
+                .ok()
+                .map_or_else(Vec::new, |tr| sample(&tr, t));
+            reply["plan"] = serde_json::json!(plan);
+        }
+        writeln!(out, "{reply}").expect("stdout");
+        out.flush().expect("flush");
+    }
+}

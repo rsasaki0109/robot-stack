@@ -16,6 +16,11 @@ collision is any moment closer than 0.5 m.
     ros2 launch nav2_bringup navigation_launch.py use_sim_time:=True \
         params_file:=nav2_thor_params.yaml &
     python3 scripts/nav2_thor.py thor_crossings.json results.jsonl
+
+`NAV2_HOLONOMIC=1` lets the base also move sideways (`linear.y`);
+`NAV2_WATCH=1` lets the people walk the second before the start while the
+robot waits (the export's "before"). Anything that answers
+NavigateToPose can drive in place of Nav2, e.g. `scripts/ros2/brain_node.py`.
 """
 
 import json
@@ -50,6 +55,9 @@ BEAMS = 360
 RANGE_MAX = 8.0
 TRACE_DIR = os.environ.get("NAV2_TRACE_DIR")  # one robot trace per crossing
 RTF = float(__import__("os").environ.get("NAV2_RTF", "1.0"))  # real-time factor
+# NAV2_HOLONOMIC=1: the base also moves sideways (/cmd_vel linear.y), as a
+# legged robot does; otherwise a differential drive.
+HOLONOMIC = os.environ.get("NAV2_HOLONOMIC") == "1"
 
 
 def stamp(t):
@@ -65,6 +73,7 @@ class Sim(Node):
         self.t = 1000.0
         self.pose = [0.0, 0.0, 0.0]
         self.cmd = (0.0, 0.0)
+        self.side = 0.0
         self.lock = threading.Lock()
         self.clock_pub = self.create_publisher(Clock, "/clock", 10)
         self.odom_pub = self.create_publisher(Odometry, "/odom", 10)
@@ -100,6 +109,7 @@ class Sim(Node):
     def on_twist(self, msg):
         with self.lock:
             self.cmd = (msg.linear.x, msg.angular.z)
+            self.side = msg.linear.y if HOLONOMIC else 0.0
 
     def on_plan(self, msg):
         pts = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
@@ -178,6 +188,7 @@ class Sim(Node):
         with self.lock:
             v, w = self.cmd
         o.twist.twist.linear.x = float(v)
+        o.twist.twist.linear.y = float(self.side)
         o.twist.twist.angular.z = float(w)
         self.odom_pub.publish(o)
         if self.walls is not None:
@@ -199,8 +210,13 @@ class Sim(Node):
         time.sleep(DT / RTF)
         with self.lock:
             v, w = self.cmd
+            u = self.side
         x, y, yaw = self.pose
-        self.pose = [x + v * math.cos(yaw) * DT, y + v * math.sin(yaw) * DT, yaw + w * DT]
+        self.pose = [
+            x + (v * math.cos(yaw) - u * math.sin(yaw)) * DT,
+            y + (v * math.sin(yaw) + u * math.cos(yaw)) * DT,
+            yaw + w * DT,
+        ]
         self.t += DT
 
 
@@ -239,12 +255,17 @@ def main():
         sim.pose = [sx, sy, math.atan2(gy - sy, gx - sx)]
         with sim.lock:
             sim.cmd = (0.0, 0.0)
+            sim.side = 0.0
         frames = c["people"]
         # Settle: the people as at the start, costmaps cleared.
         for cl in sim.clear:
             cl.call_async(ClearEntireCostmap.Request())
-        for _ in range(20):
-            sim.step(frames[0])
+        # NAV2_WATCH=1: the people walk the second before the start (the
+        # export's "before"), as the Rust benchmark's tracked robot sees
+        # them; otherwise they stand at their first place.
+        before = c.get("before") if os.environ.get("NAV2_WATCH") == "1" else None
+        for k in range(20):
+            sim.step(before[k // 2] if before else frames[0])
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
         goal.pose.header.frame_id = "map"

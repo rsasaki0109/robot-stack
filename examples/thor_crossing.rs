@@ -51,7 +51,7 @@
 //!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
 //!   turns that off and the robot stands where it is.
 //! - **Real Nav2:** `--export FILE` writes the crossings (walls, start,
-//!   goal, people every 0.1 s) as JSON for `scripts/nav2_thor.py`;
+//!   goal, people every 0.1 s, and the second before) as JSON for `scripts/nav2_thor.py`;
 //!   `--outcomes FILE` writes one JSON line per crossing and method to
 //!   pair with it.
 //!
@@ -356,24 +356,31 @@ fn export(runs: &[(&str, Run)], per_run: usize, path: &str) {
         .expect("write");
         for (name, run) in runs.iter().filter(|(n, _)| n.starts_with(exp)) {
             for (i, t0, s, g) in crossings(run, &corners, per_run) {
+                let frame = |t: f64| {
+                    let ps: Vec<String> = run
+                        .present(t)
+                        .iter()
+                        .map(|p| format!("[{:.3},{:.3}]", p.x, p.y))
+                        .collect();
+                    format!("[{}]", ps.join(","))
+                };
                 let frames: Vec<String> = (0..=(thor::MAX_EPISODE_S * 10.0) as usize)
-                    .map(|k| {
-                        let t = t0 + 0.1 * k as f64;
-                        let ps: Vec<String> = run
-                            .present(t)
-                            .iter()
-                            .map(|p| format!("[{:.3},{:.3}]", p.x, p.y))
-                            .collect();
-                        format!("[{}]", ps.join(","))
-                    })
+                    .map(|k| frame(t0 + 0.1 * k as f64))
+                    .collect();
+                // The second before the start, for a robot that watches the
+                // people before it sets off (as `--tracked` does).
+                let before: Vec<String> = (1..=10)
+                    .rev()
+                    .map(|k| frame(t0 - 0.1 * f64::from(k)))
                     .collect();
                 crossings_json.push(format!(
-                    "{{\"exp\": \"{exp}\", \"run\": \"{name}\", \"index\": {i}, \"t0\": {t0}, \"start\": [{}, {}], \"goal\": [{}, {}], \"people\": [{}]}}",
+                    "{{\"exp\": \"{exp}\", \"run\": \"{name}\", \"index\": {i}, \"t0\": {t0}, \"start\": [{}, {}], \"goal\": [{}, {}], \"people\": [{}], \"before\": [{}]}}",
                     s.x,
                     s.y,
                     g.x,
                     g.y,
-                    frames.join(",")
+                    frames.join(","),
+                    before.join(",")
                 ));
             }
         }
