@@ -710,7 +710,7 @@ What this says:
   brain's settings for real lidar are off by default, since simulated
   tracks are not this noisy.
 
-#### Planning in that crowd: a replay cannot judge it
+#### Planning in that crowd, with people who make room as these did
 
 The same markets as crossings (`examples/crowdbot_crossing.rs`): the
 tracks of all three sequences (`scripts/crowdbot_tracks.py`, 2.5 Hz), and
@@ -719,18 +719,12 @@ Qolo is and goes where Qolo was 10 m further on. It takes Qolo's own way
 through the crowd, among the people it met: 92 crossings, none starting in
 contact. The planners and the collision test are THÖR's, and Qolo itself, as
 driven, is measured the same way
-([output](results/crowdbot_crossing.txt)):
+([output](results/crowdbot_crossing.txt)).
 
-| navigator | collisions | with people who step aside | at 0.5 m/s, people step aside |
-|---|---:|---:|---:|
-| Qolo, as driven (about 0.43 m/s) | 4.3 % | | |
-| static (costmap obstacles) | 82.6 % | 66.3 % | 60.9 % |
-| constant velocity forecast | 75.0 % | 58.7 % | 57.6 % |
-| Nav2-style (costmap, A*, DWA) | 84.8 % | 65.2 % | 65.2 % |
-
-**This does not show that the navigators are bad.** It shows that a
-recording of a crowd that moved around its robot cannot judge another
-robot. Drive Qolo's own crossings a little off, with `--shifted`:
+**A replay alone cannot judge a navigator here.** Replayed as recorded,
+every navigator collides in 75-85 % of the crossings and Qolo in 4 %. The
+reason shows when Qolo's own crossings are driven a little off
+(`--shifted`, people as recorded):
 
 | Qolo's path | 2 s earlier | 1 s earlier | as driven | 1 s later | 2 s later |
 |---|---:|---:|---:|---:|---:|
@@ -739,18 +733,58 @@ robot. Drive Qolo's own crossings a little off, with `--shifted`:
 
 Six to nine people were within 3 m of Qolo at any time, and they left room
 for it only where it was and when it was there. A robot half a metre to the
-side, or two seconds off, meets people who never saw it coming.
+side, or two seconds off, meets people who never saw it coming. THÖR's
+people walked with no robot in the room, so its replay is fair to any robot.
+This one needs people who react, and they must react as these did.
 
-- Slowing to Qolo's pace does not help.
-- THÖR's social force (`--react`) takes off only a fifth of the collisions.
-  Real people in a market make far more room than that model does.
-- Among the navigators, the forecast is ahead of the costmap's still
-  people and of the Nav2-style navigator, but no pair of navigators differs
-  significantly (p ≥ 0.09).
+**Learning how these people make room (`--fit`).** A robot drives Qolo's
+path 2 s early or late, or 0.5 m to either side, among people who react to
+it with THÖR's social force (`Reaction`). The fit searches strength, range
+and look-ahead for the setting under which this robot gets the room the
+real crowd gave Qolo. That room is measured as the clearance to the
+nearest person over time, at its 5th, 10th, 25th and 50th percentiles
+(0.29 / 0.38 / 0.55 / 0.76 m). The winner pushes four times as hard as on
+THÖR (8 m/s² at contact) and lets people sidestep up to 2 m. Looking ahead
+to the robot's closest approach did not fit better. On shifts it was not
+fitted on (1 and 4 s, 1 m to the side):
 
-THÖR's people walked with no robot in the room, so its replay is fair to any
-robot that keeps out of their way. A crowd that reacts to a robot needs
-either people simulated to react as these did, or a real robot.
+| people | percentile error | time in contact |
+|---|---:|---:|
+| as recorded | 0.49 | 10.6 % |
+| reacting as on THÖR | 0.26 | 5.3 % |
+| reacting as fitted (`--react-crowd`) | 0.10 | 2.4 % |
+| (Qolo as driven) | | 0.1 % |
+
+The fit closes most of the gap, not all of it. With it, Qolo's path 1 s off
+collides in 0-2 % of the crossings, as Qolo did. 2 s off it collides in
+17-22 %, against 66-90 % with people as recorded. That 2 s figure is
+roughly the floor for any robot that does not drive exactly as Qolo did.
+
+**The navigators, with people as recorded, reacting as on THÖR, and
+reacting as fitted:**
+
+| navigator | as recorded | as on THÖR | as fitted | as fitted, 0.5 m/s |
+|---|---:|---:|---:|---:|
+| Qolo, as driven (about 0.43 m/s) | 4.3 % | | | |
+| static (costmap obstacles) | 82.6 % | 66.3 % | 48.9 % | 48.9 % |
+| **constant velocity forecast** | 75.0 % | 58.7 % | 42.4 % | **31.5 %** |
+| Nav2-style (costmap, A*, DWA) | 84.8 % | 65.2 % | 37.0 % | 35.9 % |
+| forecast, people stepping aside as fitted | 81.5 % | 60.9 % | 42.4 % | 37.0 % |
+
+- **At Qolo's pace, among people who make room as these did, the forecast
+  cuts the costmap's collisions by a third.** Paired on the same crossings,
+  only the forecast collided in 11 and only the still people in 27
+  (p = 0.014). The Nav2-style navigator also beats the still people (9
+  against 21, p = 0.043).
+- The forecast and the Nav2-style navigator do not differ (p = 0.64). At
+  1 m/s, no pair of navigators differs significantly. Only a slow robot
+  leaves people time to make room, and lets the forecast use it.
+- Planning on people stepping aside as fitted (`anticipate`, `step_aside`)
+  gains nothing over the plain forecast (p ≥ 0.4), as on THÖR.
+- Every navigator still collides several times as often as Qolo did.
+  Part of that is the fitted crowd's floor above. The rest is a robot that
+  goes straight where Qolo waited, threaded and slowed down; 0.5 m/s is
+  still faster than Qolo's 0.43 m/s average.
 
 ### A legged robot in a physics simulator
 

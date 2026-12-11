@@ -276,6 +276,10 @@ pub(crate) struct Reaction {
     /// Fastest sidestep (m/s) and farthest (m).
     pub(crate) max_speed_mps: f64,
     pub(crate) max_offset_m: f64,
+    /// Looking ahead (s): the push comes from where the robot will be
+    /// closest within this time, both keeping their velocities, not from
+    /// where it is (0: where it is). [`step_aside`] does not look ahead.
+    pub(crate) anticipation_s: f64,
 }
 
 impl Default for Reaction {
@@ -287,14 +291,15 @@ impl Default for Reaction {
             spring: 2.0,
             max_speed_mps: 1.0,
             max_offset_m: 1.0,
+            anticipation_s: 0.0,
         }
     }
 }
 
 /// Where each person is off their recording: (time, offset, its velocity)
-/// over time.
+/// over time; and where the robot was last step.
 #[derive(Default)]
-pub(crate) struct Offsets(BTreeMap<i64, Vec<(f64, DVec3, DVec3)>>);
+pub(crate) struct Offsets(BTreeMap<i64, Vec<(f64, DVec3, DVec3)>>, Option<DVec3>);
 
 impl Offsets {
     fn at(&self, id: i64, t: f64) -> (DVec3, DVec3) {
@@ -315,19 +320,28 @@ impl Offsets {
         dt_s: f64,
     ) -> Vec<DVec3> {
         let mut out = Vec::new();
+        let robot_vel = self
+            .1
+            .replace(robot)
+            .map_or(DVec3::ZERO, |b| (robot - b) / dt_s.max(1e-9));
         for (id, track) in &run.people {
             let Some(rec) = Run::position(track, t) else {
                 continue;
             };
             let (mut off, mut vel) = self.at(*id, t - dt_s);
             let pos = rec + off;
-            let away = (pos - robot).truncate();
+            let motion = Run::position(track, t - FRAME_DT_S).map_or(DVec3::ZERO, |b| rec - b);
+            let mut away = (pos - robot).truncate();
+            if r.anticipation_s > 0.0 {
+                // Closest approach within the look-ahead.
+                let rel_v = (motion / FRAME_DT_S + vel - robot_vel).truncate();
+                let tc = (-away.dot(rel_v) / rel_v.length_squared().max(1e-9))
+                    .clamp(0.0, r.anticipation_s);
+                away += rel_v * tc;
+            }
             let d = away.length().max(1e-6);
             let n = (away / d).extend(0.0);
-            let walking = Run::position(track, t - FRAME_DT_S)
-                .map_or(DVec3::ZERO, |b| rec - b)
-                .truncate()
-                .normalize_or_zero();
+            let walking = motion.truncate().normalize_or_zero();
             // Facing the robot: cos = 1; with it behind: -1.
             let cos = if walking == glam::DVec2::ZERO {
                 1.0

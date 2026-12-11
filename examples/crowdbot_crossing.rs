@@ -17,24 +17,37 @@
 //!   way through the crowd, among the people it met. Crossings that start
 //!   in contact with someone are left out. Replanning every 0.4 s and
 //!   executing against the recording, as `thor_crossing` does; with
-//!   `--react`, people step aside (`support/thor.rs`, `Reaction`).
+//!   `--react`, people step aside (`support/thor.rs`, `Reaction`) as on
+//!   THÖR; with `--react-crowd`, as `--fit` found people here do.
 //! - **Navigators:** `static` (people standing where they are, as a
 //!   costmap has them), `cv` (constant-velocity forecast), both on the same
 //!   `SpaceTimeAstar`, and `nav2` (costmap, A*, DWA; `support/nav2.rs`).
 //!   `qolo` is Qolo itself as driven, at its own pace, measured the same
 //!   way, as if it were 0.25 m in radius: how close the real robot came to
 //!   people (its "collisions" are how tight the crowd was, and how noisy
-//!   the tracks).
+//!   the tracks). `anticipate` is `cv` with each person stepping aside
+//!   for the robot's last plan as `--fit` found (`support/thor.rs`,
+//!   `step_aside`).
+//! - `--fit`: learn how these people make room for a robot. A robot
+//!   drives Qolo's path 2 s later or earlier, or 0.5 m to either side,
+//!   among people who react to it (`Reaction`, each setting of a grid of
+//!   strength, range and look-ahead); the setting under which it gets the
+//!   room the real crowd gave Qolo (the 5th to 50th percentile of the
+//!   clearance to the nearest person) wins, and is checked on shifts of
+//!   1 and 4 s and 1 m.
 //! - `--shifted`: Qolo's own crossings, 1 to 4 s later or earlier along
 //!   its path, or 0.5 m to its left: the people made room for Qolo, there
-//!   and then, and a replay keeps that room where Qolo was.
+//!   and then, and a replay keeps that room where Qolo was; next to it,
+//!   the same with people reacting as `--fit` found.
 //! - `THOR_SPEED` and `NAV2_SPEED` set the robot's top speed (1 m/s).
 //!
 //! ```bash
 //! python3 scripts/crowdbot_tracks.py DATA data/crowdbot
-//! cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot [--react] [--outcomes FILE]
+//! cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot [--react | --react-crowd] [--outcomes FILE]
 //! # Qolo's own crossings driven a little later, earlier or to the side:
 //! cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot --shifted
+//! # learn how people make room for a robot:
+//! cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot --fit
 //! ```
 
 use std::collections::BTreeMap;
@@ -47,8 +60,8 @@ mod nav2;
 mod thor;
 
 use thor::{
-    episode, episode_nav2, episode_reactive, free_space, room, Reaction, Run, FRAME_DT_S,
-    PED_RADIUS_M, ROBOT_RADIUS_M,
+    episode, episode_nav2, episode_reactive, episode_with, free_space, room, Reaction, Run,
+    FRAME_DT_S, PED_RADIUS_M, ROBOT_RADIUS_M,
 };
 
 /// How far along Qolo's path the goal is.
@@ -62,6 +75,8 @@ const NEEDS_S: f64 = 30.0;
 type Outcome = (bool, bool, f64, f64);
 /// (index, start time, start, goal, Qolo's arrival time).
 type Crossing = (usize, f64, DVec3, DVec3, f64);
+/// Qolo's path: (time, position).
+type Path = Vec<(f64, DVec3)>;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Tally {
@@ -147,7 +162,11 @@ fn shifted(run: &Run, path: &[(f64, DVec3)], t0: f64, ta: f64, lag_s: f64, side_
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = args.get(1).map_or("data/crowdbot", String::as_str);
-    let react = args.iter().any(|a| a == "--react").then(Reaction::default);
+    let react = if args.iter().any(|a| a == "--react-crowd") {
+        Some(crowd_reaction())
+    } else {
+        args.iter().any(|a| a == "--react").then(Reaction::default)
+    };
     if let Some(r) = react {
         println!("people react to the robot: {r:?}");
     }
@@ -155,7 +174,7 @@ fn main() {
         .iter()
         .position(|a| a == "--outcomes")
         .and_then(|i| args.get(i + 1));
-    let methods = ["qolo", "static", "cv", "nav2"];
+    let methods = ["qolo", "static", "cv", "nav2", "anticipate"];
     let mut seqs: Vec<String> = std::fs::read_dir(data)
         .expect("data dir")
         .filter_map(|e| {
@@ -165,6 +184,10 @@ fn main() {
         })
         .collect();
     seqs.sort();
+    if args.iter().any(|a| a == "--fit") {
+        fit(data, &seqs);
+        return;
+    }
     if args.iter().any(|a| a == "--shifted") {
         shifts(data, &seqs);
         return;
@@ -208,6 +231,22 @@ fn main() {
                                 let r = match (m, react) {
                                     ("qolo", _) => as_driven(run, path, t0, ta),
                                     ("nav2", _) => episode_nav2(run, free, react, t0, s, g),
+                                    ("anticipate", _) => episode_with(
+                                        run,
+                                        map,
+                                        &robot_stack::foresight::ConstantVelocityForecaster {
+                                            dt_s: 0.2,
+                                            sigma0_m: 0.05,
+                                            sigma_growth_mps: 0.15,
+                                        },
+                                        false,
+                                        react,
+                                        Some(crowd_reaction()),
+                                        t0,
+                                        s,
+                                        g,
+                                        &mut Vec::new(),
+                                    ),
                                     (_, Some(r)) => {
                                         episode_reactive(run, map, m == "static", r, t0, s, g)
                                     }
@@ -246,7 +285,13 @@ fn main() {
     if let Some(path) = outcomes_path {
         std::fs::write(path, &outcomes).expect("write outcomes");
     }
-    for (a, b) in [("cv", "static"), ("cv", "nav2"), ("nav2", "static")] {
+    for (a, b) in [
+        ("cv", "static"),
+        ("cv", "nav2"),
+        ("nav2", "static"),
+        ("anticipate", "cv"),
+        ("anticipate", "nav2"),
+    ] {
         let (mut only_a, mut only_b) = (0, 0);
         for r in paired.values() {
             match (r.get(a), r.get(b)) {
@@ -265,25 +310,227 @@ fn main() {
 /// Qolo's own crossings, driven a little later, earlier or to the side:
 /// how much of the crowd's room was made for Qolo where and when it was.
 fn shifts(data: &str, seqs: &[String]) {
-    println!("Qolo's path, shifted: collisions over every crossing");
-    println!("  {:>7} {:>11} {:>11}", "lag", "on its path", "0.5 m left");
+    let loaded: Vec<(Run, Path)> = seqs
+        .iter()
+        .map(|seq| {
+            (
+                Run::load(&std::fs::read_to_string(format!("{data}/{seq}.csv")).expect("csv")),
+                load_qolo(
+                    &std::fs::read_to_string(format!("{data}/{seq}_qolo.csv")).expect("qolo csv"),
+                ),
+            )
+        })
+        .collect();
+    let r = crowd_reaction();
+    println!("Qolo's path, shifted: collisions over every crossing, people as recorded | reacting as fitted (--fit)");
+    println!(
+        "  {:>7} {:>11} {:>11} | {:>11} {:>11}",
+        "lag", "on its path", "0.5 m left", "on its path", "0.5 m left"
+    );
     for lag in [-4.0, -2.0, -1.0, 0.0, 1.0, 2.0, 4.0] {
-        let (mut n, mut on, mut left) = (0, 0, 0);
-        for seq in seqs {
+        let mut n = 0;
+        let mut hits = [0usize; 4];
+        for (run, path) in &loaded {
+            for (_, t0, _, _, ta) in crossings(run, path).0 {
+                n += 1;
+                for (k, (side, reaction)) in
+                    [(0.0, None), (0.5, None), (0.0, Some(&r)), (0.5, Some(&r))]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let c = ghost(run, path, (t0, ta), (lag, side), reaction, 1);
+                    hits[k] += usize::from(c.iter().any(|c| *c <= 0.0));
+                }
+            }
+        }
+        let pct = |k: usize| 100.0 * k as f64 / n.max(1) as f64;
+        println!(
+            "  {lag:>+6.0}s {:>10.0}% {:>10.0}% | {:>10.0}% {:>10.0}%",
+            pct(hits[0]),
+            pct(hits[1]),
+            pct(hits[2]),
+            pct(hits[3])
+        );
+    }
+}
+
+/// How people in CrowdBot's markets make room for a robot, as `--fit`
+/// found it: THÖR's social force four times as strong, sidesteps up to
+/// 2 m.
+fn crowd_reaction() -> Reaction {
+    Reaction {
+        strength_mps2: 8.0,
+        max_offset_m: 2.0,
+        ..Reaction::default()
+    }
+}
+
+/// Clearance (m) to the nearest person every `every` steps of 0.05 s of a robot driving
+/// Qolo's crossing `lag_s` later and `side_m` to its left, with people
+/// reacting to it by `reaction` (or as recorded).
+fn ghost(
+    run: &Run,
+    path: &[(f64, DVec3)],
+    (t0, ta): (f64, f64),
+    (lag_s, side_m): (f64, f64),
+    reaction: Option<&Reaction>,
+    every: usize,
+) -> Vec<f64> {
+    const SUB: usize = 8;
+    let dt = FRAME_DT_S / SUB as f64;
+    let mut offsets = thor::Offsets::default();
+    let mut out = Vec::new();
+    let mut k = 0;
+    let mut t = t0;
+    while t <= ta + 1e-9 {
+        let at = t - lag_s;
+        let heading = (qolo_at(path, at + 0.4) - qolo_at(path, at - 0.4)).normalize_or_zero();
+        let q = qolo_at(path, at) + DVec3::new(-heading.y, heading.x, 0.0) * side_m;
+        let people = match reaction {
+            Some(r) => offsets.step(run, r, q, t, dt),
+            None => run.present(t),
+        };
+        if k % every == 0 {
+            if let Some(c) = people
+                .iter()
+                .map(|p| q.distance(*p) - ROBOT_RADIUS_M - PED_RADIUS_M)
+                .min_by(f64::total_cmp)
+            {
+                out.push(c);
+            }
+        }
+        k += 1;
+        t = t0 + k as f64 * dt;
+    }
+    out
+}
+
+fn quantiles(mut v: Vec<f64>) -> [f64; 4] {
+    v.sort_by(f64::total_cmp);
+    let q = |p: f64| {
+        v.get(((v.len() as f64 - 1.0) * p).round() as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    [q(0.05), q(0.1), q(0.25), q(0.5)]
+}
+
+/// Learn how people make room for a robot: the reaction under which a
+/// robot driving Qolo's path 2 s off or 0.5 m to the side gets the room
+/// the real crowd gave Qolo (clearance to the nearest person, 5th, 10th,
+/// 25th and 50th percentile over time); then check it on other shifts.
+#[allow(clippy::too_many_lines)]
+fn fit(data: &str, seqs: &[String]) {
+    let loaded: Vec<(Run, Path, Vec<Crossing>)> = seqs
+        .iter()
+        .map(|seq| {
             let run =
                 Run::load(&std::fs::read_to_string(format!("{data}/{seq}.csv")).expect("csv"));
             let path = load_qolo(
                 &std::fs::read_to_string(format!("{data}/{seq}_qolo.csv")).expect("qolo csv"),
             );
-            for (_, t0, _, _, ta) in crossings(&run, &path).0 {
-                n += 1;
-                on += usize::from(shifted(&run, &path, t0, ta, lag, 0.0).0);
-                left += usize::from(shifted(&run, &path, t0, ta, lag, 0.5).0);
+            let c = crossings(&run, &path).0;
+            (run, path, c)
+        })
+        .collect();
+    let clearances = |shift: (f64, f64), r: Option<&Reaction>| {
+        let mut all = Vec::new();
+        for (run, path, cs) in &loaded {
+            for &(_, t0, _, _, ta) in cs {
+                all.extend(ghost(run, path, (t0, ta), shift, r, 8));
             }
         }
-        let pct = |k: usize| 100.0 * k as f64 / n.max(1) as f64;
-        println!("  {lag:>+6.0}s {:>10.0}% {:>10.0}%", pct(on), pct(left));
+        all
+    };
+    let real = quantiles(clearances((0.0, 0.0), None));
+    let rate =
+        |v: &[f64]| 100.0 * v.iter().filter(|c| **c <= 0.0).count() as f64 / v.len().max(1) as f64;
+    println!(
+        "Qolo as driven: clearance 5/10/25/50th percentile {:.2} / {:.2} / {:.2} / {:.2} m",
+        real[0], real[1], real[2], real[3]
+    );
+    let train = [(-2.0, 0.0), (2.0, 0.0), (0.0, 0.5), (0.0, -0.5)];
+    let test = [
+        (-4.0, 0.0),
+        (4.0, 0.0),
+        (-1.0, 0.0),
+        (1.0, 0.0),
+        (0.0, 1.0),
+        (0.0, -1.0),
+    ];
+    let mut grid = Vec::new();
+    for strength_mps2 in [2.0, 4.0, 8.0, 16.0] {
+        for range_m in [0.3, 0.6] {
+            for anticipation_s in [0.0, 1.0, 2.0, 3.0] {
+                grid.push(Reaction {
+                    strength_mps2,
+                    range_m,
+                    anticipation_s,
+                    max_offset_m: 2.0,
+                    ..Reaction::default()
+                });
+            }
+        }
     }
+    let score = |r: &Reaction, shifts: &[(f64, f64)]| {
+        let mut err = 0.0;
+        let mut v = Vec::new();
+        for s in shifts {
+            let c = clearances(*s, Some(r));
+            let q = quantiles(c.clone());
+            err += q
+                .iter()
+                .zip(real)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>();
+            v.extend(c);
+        }
+        (err / shifts.len() as f64, rate(&v))
+    };
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let mut scored: Vec<(usize, (f64, f64))> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..workers)
+            .map(|w| {
+                let (grid, score) = (&grid, &score);
+                sc.spawn(move || {
+                    (w..grid.len())
+                        .step_by(workers)
+                        .map(|i| (i, score(&grid[i], &train)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter()
+            .flat_map(|h| h.join().expect("worker"))
+            .collect()
+    });
+    scored.sort_by(|a, b| a.1 .0.total_cmp(&b.1 .0));
+    println!("fit on lag -2 / +2 s and 0.5 m to either side (squared error of the percentiles, contact rate over time):");
+    for (i, (e, c)) in scored.iter().take(8) {
+        println!(
+            "  {:?}: error {e:.4}, in contact {c:.1} % of the time",
+            grid[*i]
+        );
+    }
+    let none = Reaction {
+        strength_mps2: 0.0,
+        ..Reaction::default()
+    };
+    let best = grid[scored[0].0];
+    println!("check on lag -4 / +4 / -1 / +1 s and 1 m to either side:");
+    for (name, r) in [
+        ("as recorded", none),
+        ("THÖR's default", Reaction::default()),
+        ("best fit", best),
+        ("crowd_reaction", crowd_reaction()),
+    ] {
+        let (e, c) = score(&r, &test);
+        println!("  {name:15} error {e:.4}, in contact {c:.1} % of the time");
+    }
+    println!(
+        "  (Qolo as driven: in contact {:.1} % of the time)",
+        rate(&clearances((0.0, 0.0), None))
+    );
 }
 
 /// Exact two-sided sign test on discordant pairs (McNemar).
