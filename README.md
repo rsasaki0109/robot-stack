@@ -3,6 +3,21 @@
 One entry point to the `robot-*` crates, pinned to versions that are built and
 tested together.
 
+In three lines:
+
+- **Where people will be, not where they stand.** The robot plans in space and
+  time on a forecast of each person. Crossing a room through 197 recorded
+  crowds (THÖR), it collides in 3 on its own laser; real Nav2 (DWB) in 54.
+- **From words to motion.** "Bring me the book from upstairs" becomes a
+  mission across floors, round people on the stairs and through a shut door,
+  in scans of real houses.
+- **From sensor to legs.** Simulated laser → tracker → forecast → plan, with
+  a Rust brain walking a Go2 in MuJoCo: one crossing in ten collides, one in
+  twenty when people step aside.
+
+All of it is in simulation, on recorded people and scanned places; nothing
+here has run on a real robot yet.
+
 ## What a costmap navigator cannot do
 
 Nav2 and other costmap navigators plan between coordinates on one flat map,
