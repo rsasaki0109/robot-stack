@@ -644,6 +644,56 @@ no bridge. Caveats:
   collisions (see the next section).
 - Nothing here has walked a real Go2.
 
+#### Its eyes on real lidar, in a real crowd
+
+Everything above sees simulated people. [CrowdBot_v2](https://doi.org/10.5281/zenodo.17694140)
+(CC BY 4.0) has real ones: the Qolo robot driving through Lausanne's
+Christmas market with two Velodyne VLP-16s, and pedestrian tracks from a 3D
+detector (Person-MinkUNet with DR-SPAAM, AB3DMOT). Those tracks are the
+reference here: a strong detector's output, not hand labels.
+
+`scripts/crowdbot_perception.py` runs what `go2.launch.py` would run on a
+Go2:
+- each frame's cloud is cut to a height band and binned to 360 beams out
+  to 8 m, as `pointcloud_to_laserscan` does;
+- `nav_brain` gets that scan, the robot's pose and a map of what does not
+  move. The map is made from the sequence: cells the scan hit in most of
+  the frames that reached them.
+
+<p align="center"><img src="docs/media/crowdbot_perception.gif" width="480" alt="Real lidar in a crowd: reference people, the brain's tracks and their velocities"></p>
+
+On two sequences, 2021-12-03 ([output](results/crowdbot_perception.txt)),
+within 7 m:
+
+| | 19-27-16 (68 s) | 19-29-35 (88 s) |
+|---|---:|---:|
+| reference people per frame | 25.9 | 21.8 |
+| of them, seen by the 2D scan at all | 42 % | 20 % |
+| found by the brain, of those seen | 63 % | 64 % |
+| precision (track within 0.5 m of a reference person) | 32 % | 23 % |
+| velocity error, people walking over 0.3 m/s (median) | 0.31 m/s | 0.35 m/s |
+| where a found person is 1 s later (median error): | | |
+| the brain's constant velocity | 0.42 m | 0.43 m |
+| the same, standing still when over 1.5 m/s | **0.38 m** | **0.40 m** |
+| standing still | 0.47 m | 0.61 m |
+| the reference's own constant velocity | 0.14 m | 0.14 m |
+
+What this says:
+- **A 2D scan at leg height misses most of a dense crowd.** It sees 20–42 %
+  of the people a 3D detector finds. Most people are behind others.
+- **Of what it does see, the brain finds about two thirds.** Many of its
+  false tracks sit next to a real person or on a stall's edge (see the GIF).
+- **A few velocities are wild,** from tracks jumping between people
+  (90th percentile 1.4–1.6 m/s off).
+  - Forecast as they are, those velocities make the 1 s forecast worse at
+    the tail than standing still.
+  - Forecast standing still instead, the forecast is best on the median at
+    1 s and 2 s on both sequences.
+  - `nav_brain --max-person-speed 1.5` does that. It is off by default,
+    since simulated tracks are not this noisy.
+- **The reference's own forecast is three times better.** That is how much
+  a better detector and tracker would buy before any planning starts.
+
 ### A legged robot in a physics simulator
 
 Above, the robot is a point that moves exactly where it plans. Here it is a

@@ -20,6 +20,7 @@
 //!   the tracks (`bridge::forecast_from_tracks`) and `SpaceTimeAstar`
 //!   around where people will be, with the least-risk fallback.
 //! - **Out** (stdout), one line per scan: `{"tracks": [[x, y, vx, vy]],
+//!   (the confirmed and lost tracks the forecast is made of)
 //!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
 //!   empty when there is none).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
@@ -27,7 +28,10 @@
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
 //!   for a differential drive), `--unknown-is-wall`, `--cell M` (0.4: the
 //!   map is planned on in cells of about M, a whole number of its own;
-//!   on THÖR a SLAM map planned at 0.2 m collided twice as often).
+//!   on THÖR a SLAM map planned at 0.2 m collided twice as often),
+//!   `--max-person-speed M/S` (off: tracks faster than this are forecast
+//!   standing still; 1.5 on real lidar in crowds, see
+//!   `scripts/crowdbot_perception.py`).
 //!
 //! ```bash
 //! cargo build --release --example nav_brain --features navigation,perception
@@ -48,6 +52,7 @@ use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
 use robot_stack::navigation::{
     BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
 };
+use robot_stack::perception::{Track3DSnapshot, TrackLifecycleState};
 use sense::{Laser, Senses};
 use thor::PED_RADIUS_M;
 
@@ -112,6 +117,7 @@ struct Options {
     body_limits: Option<BodyLimits>,
     unknown_is_wall: bool,
     cell: f64,
+    max_person_speed: f64,
 }
 
 impl Options {
@@ -141,6 +147,7 @@ impl Options {
             }),
             unknown_is_wall: args.iter().any(|a| a == "--unknown-is-wall"),
             cell: flag("--cell", 0.4),
+            max_person_speed: flag("--max-person-speed", 0.0),
         }
     }
 }
@@ -190,6 +197,22 @@ fn resample(
         .collect()
 }
 
+/// The tracks, with any faster than `max` (m/s, when above 0) standing
+/// still: on real lidar in a crowd such speeds are mostly a track jumping
+/// between people, and standing still forecasts them better.
+fn capped(tracks: &[Track3DSnapshot], max: f64) -> Vec<Track3DSnapshot> {
+    tracks
+        .iter()
+        .cloned()
+        .map(|mut s| {
+            if max > 0.0 && s.velocity[0].hypot(s.velocity[1]) > max {
+                s.velocity = [0.0; 3].into();
+            }
+            s
+        })
+        .collect()
+}
+
 /// 3 s of the plan every 0.1 s from `t`, as `[t, x, y]`.
 fn sample(tr: &Trajectory3, t: f64) -> Vec<[f64; 3]> {
     (0..=30)
@@ -209,6 +232,7 @@ fn main() {
         body_limits,
         unknown_is_wall,
         cell,
+        max_person_speed,
     } = Options::parse(&args);
     let laser = Laser {
         beams: BEAMS,
@@ -264,12 +288,23 @@ fn main() {
         );
         senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
         let mut reply = serde_json::json!({
-            "tracks": senses.snapshots.iter().map(|s| [s.position[0], s.position[1], s.velocity[0], s.velocity[1]]).collect::<Vec<_>>(),
+            // The tracks the forecast is made of (not tentative ones).
+            "tracks": senses
+                .snapshots
+                .iter()
+                .filter(|s| matches!(s.lifecycle, TrackLifecycleState::Confirmed | TrackLifecycleState::Lost))
+                .map(|s| [s.position[0], s.position[1], s.velocity[0], s.velocity[1]])
+                .collect::<Vec<_>>(),
         });
         if let (true, Some(g)) = (v["plan"].as_bool().unwrap_or(false), goal) {
             let problem = NavProblem {
                 map: Arc::clone(&map.grid),
-                forecast: Arc::new(forecast_from_tracks(&senses.snapshots, t, 6.0, &config)),
+                forecast: Arc::new(forecast_from_tracks(
+                    &capped(&senses.snapshots, max_person_speed),
+                    t,
+                    6.0,
+                    &config,
+                )),
                 start_m: DVec3::new(o.x, o.y, map.z),
                 start_t_s: t,
                 goal_m: DVec3::new(g.x, g.y, map.z),

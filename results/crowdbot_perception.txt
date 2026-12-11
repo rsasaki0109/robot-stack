@@ -1,0 +1,28 @@
+CrowdBot_v2 (Zenodo 10.5281/zenodo.17694140, CC BY 4.0), processed_1203_manual_defaced, 2021-12-03
+python3 scripts/crowdbot_perception.py DATA SEQ
+
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2237 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 27.5 tracks
+recall 33.9%  precision 31.9%  (match within 0.5 m)
+seen by the scan at all: 42.4% of reference people; recall among them 62.6%
+velocity error: all median 0.29 m/s, 90th 1.77 m/s (n 4453)
+velocity error: moving (> 0.3 m/s) median 0.31 m/s, 90th 1.41 m/s (n 2753)
+where they are 1s later: brain's constant velocity median 0.42 m, 90th 1.82 m (n 4338)
+   the same, but standing still when faster than 1.5 m/s median 0.38 m, 90th 1.01 m (n 4338)
+   standing still median 0.47 m, 90th 0.92 m (n 4338); reference's constant velocity median 0.14 m, 90th 0.30 m (n 3849)
+where they are 2s later: brain's constant velocity median 0.79 m, 90th 3.38 m (n 3221)
+   the same, but standing still when faster than 1.5 m/s median 0.69 m, 90th 1.88 m (n 3221)
+   standing still median 0.85 m, 90th 1.76 m (n 3221); reference's constant velocity median 0.33 m, 90th 0.76 m (n 2853)
+
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 2919 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 14.2 tracks
+recall 15.2%  precision 23.2%  (match within 0.5 m)
+seen by the scan at all: 19.5% of reference people; recall among them 64.2%
+velocity error: all median 0.30 m/s, 90th 1.57 m/s (n 2234)
+velocity error: moving (> 0.3 m/s) median 0.35 m/s, 90th 1.61 m/s (n 1561)
+where they are 1s later: brain's constant velocity median 0.43 m, 90th 1.61 m (n 2239)
+   the same, but standing still when faster than 1.5 m/s median 0.40 m, 90th 1.16 m (n 2239)
+   standing still median 0.61 m, 90th 1.12 m (n 2239); reference's constant velocity median 0.14 m, 90th 0.28 m (n 2003)
+where they are 2s later: brain's constant velocity median 0.84 m, 90th 2.94 m (n 1823)
+   the same, but standing still when faster than 1.5 m/s median 0.79 m, 90th 2.16 m (n 1823)
+   standing still median 1.23 m, 90th 2.16 m (n 1823); reference's constant velocity median 0.36 m, 90th 0.74 m (n 1643)
