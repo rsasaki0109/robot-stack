@@ -25,7 +25,8 @@
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
-//!   for a differential drive), `--unknown-is-wall`.
+//!   for a differential drive), `--unknown-is-wall`, `--cell M` (0.2: the
+//!   map is planned on in cells of at least M, a whole number of its own).
 //!
 //! ```bash
 //! cargo build --release --example nav_brain --features navigation,perception
@@ -59,25 +60,30 @@ struct Map {
 }
 
 impl Map {
-    fn from_json(m: &serde_json::Value, unknown_is_wall: bool) -> Self {
+    /// The grid in cells of at least `cell_m` (a whole number of the map's
+    /// cells; a cell is a wall when any map cell in it is): the planner
+    /// searches cells, and a SLAM map's 0.05 m ones are many.
+    fn from_json(m: &serde_json::Value, unknown_is_wall: bool, cell_m: f64) -> Self {
         let f = |k: &str| m[k].as_f64().expect("map number");
         let (w, h) = (f("width") as usize, f("height") as usize);
         let res = f("resolution");
+        let k = ((cell_m / res).round() as usize).max(1);
         let origin = DVec3::new(
             m["origin"][0].as_f64().expect("origin"),
             m["origin"][1].as_f64().expect("origin"),
             0.0,
         );
-        let mut grid = VoxelGrid::new(origin, res, [w, h, 1]).expect("map geometry");
+        let mut grid = VoxelGrid::new(origin, res * k as f64, [w.div_ceil(k), h.div_ceil(k), 1])
+            .expect("map geometry");
         for (i, v) in m["data"].as_array().expect("map data").iter().enumerate() {
             let v = v.as_i64().unwrap_or(-1);
             if v >= 50 || (v < 0 && unknown_is_wall) {
-                grid.set_occupied_cell([i % w, i / w, 0], true);
+                grid.set_occupied_cell([i % w / k, i / w / k, 0], true);
             }
         }
         Self {
             grid: Arc::new(grid),
-            z: res * 0.5,
+            z: res * k as f64 * 0.5,
         }
     }
 
@@ -104,6 +110,7 @@ struct Options {
     response: f64,
     body_limits: Option<BodyLimits>,
     unknown_is_wall: bool,
+    cell: f64,
 }
 
 impl Options {
@@ -132,6 +139,7 @@ impl Options {
                 }
             }),
             unknown_is_wall: args.iter().any(|a| a == "--unknown-is-wall"),
+            cell: flag("--cell", 0.2),
         }
     }
 }
@@ -199,6 +207,7 @@ fn main() {
         response,
         body_limits,
         unknown_is_wall,
+        cell,
     } = Options::parse(&args);
     let laser = Laser {
         beams: BEAMS,
@@ -227,7 +236,7 @@ fn main() {
         let line = line.expect("stdin");
         let v: serde_json::Value = serde_json::from_str(&line).expect("json line");
         if let Some(m) = v.get("map") {
-            map = Some(Map::from_json(m, unknown_is_wall));
+            map = Some(Map::from_json(m, unknown_is_wall, cell));
             continue;
         }
         if let Some(g) = v.get("goal") {
