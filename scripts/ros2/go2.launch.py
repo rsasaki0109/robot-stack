@@ -15,11 +15,15 @@
         "{header: {frame_id: map}, pose: {position: {x: 3.0, y: 0.0}}}"
 
 SLAM maps people who stand still as walls: map the place while it is empty
-(save it with slam_toolbox's `serialize_map` service), then run with
-`slam_mode:=localization map_file:=PATH` (the pose graph, no extension).
+(save the pose graph with slam_toolbox's `serialize_map` service and the map
+as a map_server yaml), then run with
+`slam_mode:=localization map_file:=PATH map:=PATH.yaml`: slam_toolbox
+localises on the pose graph and map_server serves the empty map on `/map`
+(slam_toolbox's own map, which has the people in it, goes to `/slam_map`).
 
 Arguments: `brain` (target/release/examples/nav_brain), `brain_args`
-(`--radius 0.35`), `slam` (true), `slam_mode` (mapping), `map_file` (''), `cloud_topic` (utlidar/cloud),
+(`--radius 0.35`), `slam` (true), `slam_mode` (mapping), `map_file` (''),
+`map` ('', a map_server yaml), `cloud_topic` (utlidar/cloud),
 `state_topic` (sportmodestate), `min_height` / `max_height` (-0.2 / 0.5),
 `use_sim_time` (false). Run from the repository's root.
 """
@@ -50,6 +54,7 @@ def generate_launch_description():
         ("slam", "true"),
         ("slam_mode", "mapping"),
         ("map_file", ""),
+        ("map", ""),
         ("cloud_topic", "utlidar/cloud"),
         ("state_topic", "sportmodestate"),
         ("min_height", "-0.2"),
@@ -75,6 +80,14 @@ def generate_launch_description():
         name="slam_toolbox",
         namespace="",
         condition=IfCondition(arg("slam")),
+        # With a map served, slam_toolbox's own map stays off `/map`.
+        remappings=[
+            ("map", PythonExpression(["'slam_map' if '", arg("map"), "' else 'map'"])),
+            (
+                "map_metadata",
+                PythonExpression(["'slam_map_metadata' if '", arg("map"), "' else 'map_metadata'"]),
+            ),
+        ],
         parameters=[
             os.path.join(
                 get_package_share_directory("slam_toolbox"),
@@ -123,6 +136,23 @@ def generate_launch_description():
             condition=IfCondition(arg("slam")),
         ),
     ]
+    served = PythonExpression(["'", arg("map"), "' != ''"])
+    map_server = [
+        Node(
+            package="nav2_map_server",
+            executable="map_server",
+            name="map_server",
+            condition=IfCondition(served),
+            parameters=[{"yaml_filename": arg("map")}, sim_time],
+        ),
+        Node(
+            package="nav2_lifecycle_manager",
+            executable="lifecycle_manager",
+            name="lifecycle_manager_map",
+            condition=IfCondition(served),
+            parameters=[{"autostart": True, "node_names": ["map_server"]}, sim_time],
+        ),
+    ]
     return LaunchDescription(
         [DeclareLaunchArgument(k, default_value=v) for k, v in defaults]
         + [
@@ -147,7 +177,8 @@ def generate_launch_description():
                     sim_time,
                 ],
             ),
-                *slam,
+            *slam,
+            *map_server,
             ExecuteProcess(
                 cmd=[
                     sys.executable,

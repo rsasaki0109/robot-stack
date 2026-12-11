@@ -340,8 +340,19 @@ class Sim(Node):
 
 def map_room(sim, data):
     """Walk the empty room through the crossings' starts and goals, then
-    save slam_toolbox's pose graph to MAP_OUT."""
+    save slam_toolbox's pose graph to MAP_OUT and its map to MAP_OUT.pgm and
+    MAP_OUT.yaml (for map_server)."""
+    from nav_msgs.msg import OccupancyGrid
+    from rclpy.qos import DurabilityPolicy, QoSProfile
     from slam_toolbox.srv import SerializePoseGraph
+
+    last = []
+    sim.create_subscription(
+        OccupancyGrid,
+        "/map",
+        last.append,
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+    )
 
     n = int(os.environ.get("NAV2_MAP_GOALS", "8"))
     for c in data["crossings"][:n]:
@@ -357,6 +368,28 @@ def map_room(sim, data):
     while not fut.done():
         sim.step([])
     print(json.dumps({"saved": MAP_OUT, "result": fut.result().result}), flush=True)
+    while not last:
+        sim.step([])
+    save_pgm(last[-1], MAP_OUT)
+
+
+def save_pgm(m, path):
+    """An OccupancyGrid as map_server's trinary pgm + yaml."""
+    w, h = m.info.width, m.info.height
+    px = bytearray()
+    for row in range(h - 1, -1, -1):
+        for v in m.data[row * w : (row + 1) * w]:
+            px.append(205 if v < 0 else (0 if v >= 65 else 254 if v <= 25 else 205))
+    with open(path + ".pgm", "wb") as f:
+        f.write(b"P5\n%d %d\n255\n" % (w, h) + bytes(px))
+    o = m.info.origin.position
+    with open(path + ".yaml", "w") as f:
+        f.write(
+            f"image: {os.path.basename(path)}.pgm\nmode: trinary\n"
+            f"resolution: {m.info.resolution}\norigin: [{o.x}, {o.y}, 0.0]\n"
+            "negate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.25\n"
+        )
+    print(json.dumps({"saved": path + ".yaml", "size": [w, h]}), flush=True)
 
 
 def main():
