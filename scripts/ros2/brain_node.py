@@ -4,8 +4,8 @@
 
 It answers Nav2's own `NavigateToPose` action (and `/goal_pose`), so what
 sends goals to Nav2 can send them here. In: `/map` (OccupancyGrid), `/scan`
-(LaserScan), `/odom` (for the velocity) and TF `map` -> `base_link` (for
-the pose). Out: `/cmd_vel` (Twist) and `/plan` (Path, the next 3 s).
+(LaserScan), `/odom` (for the velocity; without it, from how the TF pose
+moves) and TF `map` -> `base_link` (for the pose). Out: `/cmd_vel` (Twist) and `/plan` (Path, the next 3 s).
 
 Every scan (at most 10 a second) goes to the brain, which tracks the people
 in it; every `replan_s` the brain also plans, in space and time, around
@@ -78,6 +78,7 @@ class Brain(Node):
         self.lock = threading.Lock()
         self.scan = None  # latest LaserScan
         self.twist = (0.0, 0.0)  # body-frame linear velocity from /odom
+        self.odom_at = None  # clock time (s) of the last /odom
         self.goal = None
         self.plan = []  # [[t, x, y]]
         self.sent_goal = None
@@ -125,6 +126,7 @@ class Brain(Node):
     def on_odom(self, msg):
         with self.lock:
             self.twist = (msg.twist.twist.linear.x, msg.twist.twist.linear.y)
+            self.odom_at = self.get_clock().now().nanoseconds * 1e-9
 
     def on_goal_pose(self, msg):
         self.set_goal((msg.pose.position.x, msg.pose.position.y))
@@ -154,6 +156,7 @@ class Brain(Node):
         every `replan_s`."""
         last_scan = -math.inf
         last_plan = -math.inf
+        last_pose, last_scan_prev = None, None
         while rclpy.ok():
             with self.lock:
                 scan, goal, m = self.scan, self.goal, self.map_msg
@@ -189,6 +192,20 @@ class Brain(Node):
             x, y, yaw = pose
             with self.lock:
                 bx, by = self.twist
+                odom_at = self.odom_at
+            c, s = math.cos(yaw), math.sin(yaw)
+            vx, vy = bx * c - by * s, bx * s + by * c
+            if odom_at is None or t - odom_at > 0.5:
+                # No /odom: the velocity from how the pose moved since the
+                # last scan sent.
+                vx, vy = (0.0, 0.0) if last_pose is None else (
+                    (x - last_pose[0]) / (t - last_scan_prev),
+                    (y - last_pose[1]) / (t - last_scan_prev),
+                )
+                # A jump in the pose (relocalised) is not a velocity.
+                if math.hypot(vx, vy) > 2.0 * self.max_speed:
+                    vx, vy = 0.0, 0.0
+            last_pose, last_scan_prev = (x, y), t
             want_plan = goal is not None and t - last_plan >= self.replan_s - 1e-6
             self.send(
                 {
@@ -196,8 +213,8 @@ class Brain(Node):
                     "x": x,
                     "y": y,
                     "yaw": yaw,
-                    "vx": bx * math.cos(yaw) - by * math.sin(yaw),
-                    "vy": bx * math.sin(yaw) + by * math.cos(yaw),
+                    "vx": vx,
+                    "vy": vy,
                     "angle_min": scan.angle_min,
                     "angle_increment": scan.angle_increment,
                     "range_max": scan.range_max,

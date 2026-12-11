@@ -58,6 +58,17 @@ RTF = float(__import__("os").environ.get("NAV2_RTF", "1.0"))  # real-time factor
 # NAV2_HOLONOMIC=1: the base also moves sideways (/cmd_vel linear.y), as a
 # legged robot does; otherwise a differential drive.
 HOLONOMIC = os.environ.get("NAV2_HOLONOMIC") == "1"
+# NAV2_UNITREE=1: the base speaks the Unitree Go2's ROS 2 interface instead
+# of /cmd_vel, /odom and TF odom -> base_link: sport API requests in
+# (/api/sport/request, Move and StopMove), unitree_go/SportModeState out
+# (sportmodestate), and it walks sideways too. Needs Unitree's unitree_api
+# and unitree_go messages; scripts/ros2/go2_sport_bridge.py bridges.
+UNITREE = os.environ.get("NAV2_UNITREE") == "1"
+if UNITREE:
+    from unitree_api.msg import Request as SportRequest
+    from unitree_go.msg import SportModeState
+
+    HOLONOMIC = True
 
 
 def stamp(t):
@@ -86,7 +97,11 @@ class Sim(Node):
         self.map_pub = self.create_publisher(OccupancyGrid, "/map", latched)
         self.tf = TransformBroadcaster(self)
         self.static_tf = StaticTransformBroadcaster(self)
-        self.create_subscription(Twist, "/cmd_vel", self.on_twist, 10)
+        if UNITREE:
+            self.state_pub = self.create_publisher(SportModeState, "sportmodestate", 10)
+            self.create_subscription(SportRequest, "/api/sport/request", self.on_sport, 10)
+        else:
+            self.create_subscription(Twist, "/cmd_vel", self.on_twist, 10)
         self.create_subscription(TwistStamped, "/cmd_vel_stamped", self.on_twist_stamped, 10)
         # Nav2's global path, for drawing (NAV2_TRACE_DIR).
         self.plan = []
@@ -110,6 +125,17 @@ class Sim(Node):
         with self.lock:
             self.cmd = (msg.linear.x, msg.angular.z)
             self.side = msg.linear.y if HOLONOMIC else 0.0
+
+    def on_sport(self, msg):
+        api = msg.header.identity.api_id
+        with self.lock:
+            if api == 1008:  # Move
+                p = json.loads(msg.parameter)
+                self.cmd = (p["x"], p["z"])
+                self.side = p["y"]
+            elif api == 1003:  # StopMove
+                self.cmd = (0.0, 0.0)
+                self.side = 0.0
 
     def on_plan(self, msg):
         pts = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
@@ -177,20 +203,33 @@ class Sim(Node):
         tf.transform.translation.y = float(y)
         tf.transform.rotation.z = math.sin(yaw / 2)
         tf.transform.rotation.w = math.cos(yaw / 2)
-        self.tf.sendTransform(tf)
-        o = Odometry()
-        o.header.stamp = stamp(t)
-        o.header.frame_id = "odom"
-        o.child_frame_id = "base_link"
-        o.pose.pose.position.x = float(x)
-        o.pose.pose.position.y = float(y)
-        o.pose.pose.orientation = tf.transform.rotation
         with self.lock:
             v, w = self.cmd
-        o.twist.twist.linear.x = float(v)
-        o.twist.twist.linear.y = float(self.side)
-        o.twist.twist.angular.z = float(w)
-        self.odom_pub.publish(o)
+            u = self.side
+        if UNITREE:
+            st = SportModeState()
+            st.position = [float(x), float(y), 0.3]
+            st.velocity = [
+                float(v * math.cos(yaw) - u * math.sin(yaw)),
+                float(v * math.sin(yaw) + u * math.cos(yaw)),
+                0.0,
+            ]
+            st.yaw_speed = float(w)
+            st.imu_state.rpy = [0.0, 0.0, float(yaw)]
+            self.state_pub.publish(st)
+        else:
+            self.tf.sendTransform(tf)
+            o = Odometry()
+            o.header.stamp = stamp(t)
+            o.header.frame_id = "odom"
+            o.child_frame_id = "base_link"
+            o.pose.pose.position.x = float(x)
+            o.pose.pose.position.y = float(y)
+            o.pose.pose.orientation = tf.transform.rotation
+            o.twist.twist.linear.x = float(v)
+            o.twist.twist.linear.y = float(u)
+            o.twist.twist.angular.z = float(w)
+            self.odom_pub.publish(o)
         if self.walls is not None:
             s = LaserScan()
             s.header.stamp = stamp(t)

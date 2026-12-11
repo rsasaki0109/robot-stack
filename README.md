@@ -550,6 +550,7 @@ not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
 | this brain, following the plan where it is | differential drive | 18.3 % (13.5-24.3) | 100 % | 8.9 s |
 | **this brain**, turning ahead (defaults) | differential drive | **13.7 %** (9.6-19.2) | 100 % | 8.8 s |
 | **this brain** | holonomic | **5.6 %** (3.1-9.7) | 100 % | 8.2 s |
+| **this brain**, through the Go2's own interface | holonomic | **3.6 %** (1.7-7.2) | 100 % | 8.3 s |
 | (the same brain moving as its plan, no ROS) | point | 1.5 % (0.5-4.4) | 100 % | 7.9 s |
 
 Paired, on the same differential drive, only Nav2 collided in 38 and only
@@ -570,6 +571,46 @@ the people for the second before it sets off (`NAV2_WATCH=1`), and the
 brain answers a scan within one simulator step (0.05 s), so latency is not
 it either. This is still the simulator, not a robot: the node has not
 driven real hardware.
+
+#### On a Go2's own interface
+
+A Unitree Go2 does not take `/cmd_vel`. Its ROS 2 interface
+([unitree_ros2](https://github.com/unitreerobotics/unitree_ros2)) takes
+sport API requests on `/api/sport/request` and reports
+`unitree_go/SportModeState` on `sportmodestate`.
+`scripts/ros2/go2_sport_bridge.py` translates both ways:
+- each `/cmd_vel` becomes a `Move` request (API 1008, parameter
+  `{"x": vx, "y": vy, "z": yaw rate}`, as Unitree's own `SportClient`
+  builds it), with `StopMove` (1003) when commands stop for 0.5 s;
+- the state becomes `/odom` and TF `odom` → `base_link`.
+
+With `NAV2_UNITREE=1` the simulator speaks that interface instead of
+`/cmd_vel` and `/odom`. Brain, bridge and simulator then ran the 197
+crossings ([outcomes](results/thor_crossing_16_ros2_brain_go2_sport.jsonl)):
+3.6 % collisions, no worse than the holonomic base driven directly
+(5.6 %; 7 against 3, p = 0.34), against Nav2 DWB 50 against 3
+(p = 6e-12).
+
+```bash
+python3 scripts/ros2/go2_sport_bridge.py
+python3 scripts/ros2/brain_node.py --ros-args -p holonomic:=true \
+    -p brain:=target/release/examples/nav_brain -p brain_args:="--radius 0.35"
+```
+
+On a Go2, the laser and the map still have to come from somewhere:
+- the lidar's point cloud (`utlidar/cloud`) becomes `/scan` through
+  `pointcloud_to_laserscan`;
+- a SLAM node (slam_toolbox) gives `/map` and `map` → `odom`.
+
+The community [go2_ros2_sdk](https://github.com/abizovnuralem/go2_ros2_sdk)
+already publishes `/scan`, runs slam_toolbox and takes `/cmd_vel`. There,
+launch it with `nav2:=false` and run `brain_node.py` in Nav2's place, with
+no bridge. Caveats:
+- The messages were built here from Unitree's definitions, not taken from
+  a Go2.
+- The simulated Go2 is the kinematic base above, not legs; legs cost
+  collisions (see the next section).
+- Nothing here has walked a real Go2.
 
 ### A legged robot in a physics simulator
 
