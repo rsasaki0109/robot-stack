@@ -547,17 +547,24 @@ not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
 | through ROS 2 | base | collisions (95 % CI) | reached | mean time |
 |---|---|---:|---:|---:|
 | real Nav2, DWB | differential drive | 27.4 % (21.7-34.0) | 97 % | 10.3 s |
-| **this brain** | differential drive | **18.3 %** (13.5-24.3) | 100 % | 8.9 s |
+| this brain, following the plan where it is | differential drive | 18.3 % (13.5-24.3) | 100 % | 8.9 s |
+| **this brain**, turning ahead (defaults) | differential drive | **13.7 %** (9.6-19.2) | 100 % | 8.8 s |
 | **this brain** | holonomic | **5.6 %** (3.1-9.7) | 100 % | 8.2 s |
 | (the same brain moving as its plan, no ROS) | point | 1.5 % (0.5-4.4) | 100 % | 7.9 s |
 
-Paired, on the same differential drive, only Nav2 collided in 34 and only
-this brain in 16 (p = 0.015); on a base that can also step sideways, only
+Paired, on the same differential drive, only Nav2 collided in 38 and only
+this brain in 11 (p = 1e-4); on a base that can also step sideways, only
 Nav2 in 47 and only this brain in 4 (p = 2e-10). Most of what this brain
 loses against moving as its plan is the differential drive: it has to
 turn before it can dodge (on the same crossings, only the differential
-drive collided in 26, only the holonomic base in 1, p = 4e-7). Planning
-for the turn (`--limits 1,0,0,1.5`) changes nothing
+drive collided in 26, only the holonomic base in 1, p = 4e-7). Turning
+ahead helps a little: a differential drive that waits turns to face where
+the plan goes next (`pre_turn`), and one that moves steers for where the
+plan will be 0.5 s later (`lookahead_s`), not where it is now; 18.3 % goes
+to 14.7 % and then 13.7 % (only the first collided in 17, only the last in
+8, p = 0.11; these two runs also had `NAV2_WATCH=1`, which on its own
+changes nothing), still against 5.6 % sideways (21 against 5, p = 0.002).
+Planning for the turn (`--limits 1,0,0,1.5`) changes nothing
 (18.3 % against 19.8 % without, p = 0.68). Neither does letting it watch
 the people for the second before it sets off (`NAV2_WATCH=1`), and the
 brain answers a scan within one simulator step (0.05 s), so latency is not

@@ -21,7 +21,9 @@ Go2), straight in the body frame.
 
 Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
-(0.25), `map_frame` (map), `base_frame` (base_link).
+(0.25), `pre_turn` (true: a differential drive that waits turns to face
+where the plan goes next), `lookahead_s` (0.5: a differential drive steers
+for where the plan will be this much later), `map_frame` (map), `base_frame` (base_link).
 """
 
 import json
@@ -61,6 +63,8 @@ class Brain(Node):
         self.max_speed = p("max_speed", 1.0).value
         self.max_turn = p("max_turn", 1.5).value
         self.goal_tol = p("goal_tolerance", 0.25).value
+        self.pre_turn = p("pre_turn", True).value
+        self.lookahead_s = p("lookahead_s", 0.5).value
         self.map_frame = p("map_frame", "map").value
         self.base_frame = p("base_frame", "base_link").value
 
@@ -243,6 +247,15 @@ class Brain(Node):
                 return a[1] + u * (b[1] - a[1]), a[2] + u * (b[2] - a[2])
         return plan[-1][1], plan[-1][2]
 
+    @staticmethod
+    def heading_ahead(plan, t, x, y):
+        """The direction to the first point of the plan, from `t` on, more
+        than 0.3 m from (x, y); None if it stays within that."""
+        for tt, px, py in plan:
+            if tt >= t and math.hypot(px - x, py - y) > 0.3:
+                return math.atan2(py - y, px - x)
+        return None
+
     def control(self):
         cmd = Twist()
         with self.lock:
@@ -266,8 +279,22 @@ class Brain(Node):
                     cmd.linear.x = c * vx + s * vy
                     cmd.linear.y = -s * vx + c * vy
                 else:
+                    if self.lookahead_s > 0.0:
+                        # Steer for where the plan will be a little ahead,
+                        # to start each turn before the plan does.
+                        lx, ly = self.at(plan, t + self.lookahead_s)
+                        if math.hypot(lx - x, ly - y) > 0.1:
+                            err = wrap(math.atan2(ly - y, lx - x) - yaw)
+                            turn = max(-self.max_turn, min(self.max_turn, 2.0 * err))
                     cmd.linear.x = speed * max(math.cos(err), 0.0)
                 cmd.angular.z = turn
+            elif self.pre_turn and not self.holonomic:
+                # Waiting: face where the plan goes next, so as to set off,
+                # or dodge, without turning first.
+                ahead = self.heading_ahead(plan, t, x, y)
+                if ahead is not None:
+                    err = wrap(ahead - yaw)
+                    cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
         self.cmd_pub.publish(cmd)
 
     # --- NavigateToPose --------------------------------------------------
