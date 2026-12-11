@@ -90,6 +90,28 @@ impl Options {
     }
 }
 
+/// 3 s of the plan every 0.1 s from `t`, as `[t, x, y]`; until the plan
+/// starts (`--lead`), the robot keeps going as it goes.
+fn sample(
+    tr: &robot_stack::navigation::Trajectory3,
+    t: f64,
+    lead: f64,
+    o: DVec3,
+    vel: DVec3,
+) -> Vec<[f64; 3]> {
+    (0..=30)
+        .filter_map(|k| {
+            let tt = t + 0.1 * f64::from(k);
+            let q = if tt < t + lead {
+                Some(o + vel * (tt - t))
+            } else {
+                tr.position_at(tt)
+            };
+            q.map(|q| [tt, q.x, q.y])
+        })
+        .collect()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let data = args.get(1).map_or("data/thor", String::as_str);
@@ -220,25 +242,20 @@ fn main() {
                 },
                 risk_threshold: 0.05,
             };
-            let plan: Vec<[f64; 3]> =
-                planner
-                    .plan_from_pose(&problem, vel, yaw)
-                    .ok()
-                    .map_or_else(Vec::new, |tr| {
-                        (0..=30)
-                            .filter_map(|k| {
-                                let tt = t + 0.1 * f64::from(k);
-                                // Until the plan starts (`--lead`), keep going as it goes.
-                                let q = if tt < t + lead {
-                                    Some(o + vel * (tt - t))
-                                } else {
-                                    tr.position_at(tt)
-                                };
-                                q.map(|q| [tt, q.x, q.y])
-                            })
-                            .collect()
-                    });
+            let plan = planner
+                .plan_from_pose(&problem, vel, yaw)
+                .ok()
+                .map_or_else(Vec::new, |tr| sample(&tr, t, lead, o, vel));
             reply["plan"] = serde_json::json!(plan);
+            if std::env::var_os("GO2_DIAG").is_some() {
+                // Whether a plan under the risk threshold exists at all.
+                let strict = SpaceTimeAstar {
+                    fallback_risk_weight_s: 0.0,
+                    ..planner
+                };
+                reply["safe"] =
+                    serde_json::json!(strict.plan_from_pose(&problem, vel, yaw).is_ok());
+            }
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");

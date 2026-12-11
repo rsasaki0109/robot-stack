@@ -516,6 +516,7 @@ seeds of laser noise, except the instant point's, which is seed 0 only.
 | point, 0.3 s to speed, **planned for it** | 9.9 % | | |
 | Go2 | 15.4 % | | |
 | Go2, **planned for a 0.3 s response** | 13.6 % | | |
+| Go2, planned for its response and how fast it goes each way | 16.2 % | | |
 
 **11 of the 208 crossings start in contact:** someone is within 0.5 m of
 the start at the first instant, so every robot collides there.
@@ -546,8 +547,19 @@ where the plan is.
   not, and the plain planner in 16 where it did not (p = 0.05).
 - Go2: 16 against 27 (p = 0.13).
 
-The legs' part it cannot see: the response it models is the same in every
-direction.
+**Modelling the legs as well does not help.** `SpaceTimeAstar::body_limits`
+gives the modelled body a heading that turns at a limited rate, and
+separate limits forward, sideways and backward. For the Go2: 1.0, 0.4 and
+0.3 m/s, turning at 1 rad/s (`--limits`). It predicts where the Go2 will
+be 1 s later better than the response alone does: median error 0.30 m,
+against 0.37 m, and 0.46 m for following the plan exactly. But it
+collides more: in 32 crossings where the response-only planner did not,
+and that planner in 16 where it did not (p = 0.03).
+
+On the 28 crossings where the Go2 collides, a third of the planning
+cycles find no plan under the risk threshold, whichever model is used.
+Knowing the body better does not make an escape possible: someone walking
+at 1 m/s into a robot that backs off at 0.3 m/s cannot be planned around.
 
 Other changes, each run once on the 208 crossings against the Go2's
 13.5-16.3 % over three seeds, did not help:

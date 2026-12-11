@@ -383,7 +383,7 @@ def crossing(c, grid, cell, tracks, menagerie, frames_dir=None):
                       f"plan {[[round(v, 2) for v in p] for p in plan[:1] + plan[-1:]]}", file=sys.stderr)
         if frames_dir is not None:
             log.append({"t": round(t - t0, 2), "q": d.qpos.tolist(), "people": d.mocap_pos[:, :2].tolist(),
-                        "plan": plan, "det": reply.get("det", []), "tracks": reply.get("tracks", [])})
+                        "plan": plan, "safe": reply.get("safe"), "det": reply.get("det", []), "tracks": reply.get("tracks", [])})
         if fell:
             break
     brain.stdin.close()
