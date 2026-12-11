@@ -16,7 +16,7 @@
 
 SLAM maps people who stand still as walls: map the place while it is empty
 (save it with slam_toolbox's `serialize_map` service), then run with
-`slam_mode:=localization map_file:=PATH` (not tried here).
+`slam_mode:=localization map_file:=PATH` (the pose graph, no extension).
 
 Arguments: `brain` (target/release/examples/nav_brain), `brain_args`
 (`--radius 0.35`), `slam` (true), `slam_mode` (mapping), `map_file` (''), `cloud_topic` (utlidar/cloud),
@@ -32,7 +32,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, EmitEvent, ExecuteProcess, RegisterEventHandler
 from launch.conditions import IfCondition
 from launch.events import matches_action
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import LifecycleNode, Node
 from launch_ros.event_handlers import OnStateTransition
 from launch_ros.events.lifecycle import ChangeState
@@ -64,7 +64,14 @@ def generate_launch_description():
     # it, as its own online_async_launch.py does.
     slam_node = LifecycleNode(
         package="slam_toolbox",
-        executable="async_slam_toolbox_node",
+        # Mapping, or localising on a saved map.
+        executable=PythonExpression(
+            [
+                "'localization_slam_toolbox_node' if '",
+                arg("slam_mode"),
+                "' == 'localization' else 'async_slam_toolbox_node'",
+            ]
+        ),
         name="slam_toolbox",
         namespace="",
         condition=IfCondition(arg("slam")),

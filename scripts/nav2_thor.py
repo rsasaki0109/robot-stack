@@ -37,7 +37,13 @@ import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import PoseStamped, TransformStamped, Twist, TwistStamped
+from geometry_msgs.msg import (
+    PoseStamped,
+    PoseWithCovarianceStamped,
+    TransformStamped,
+    Twist,
+    TwistStamped,
+)
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
@@ -77,6 +83,13 @@ if UNITREE:
 CLOUD = os.environ.get("NAV2_CLOUD") == "1"
 # NAV2_NO_MAP=1: no /map and no map -> odom, for a SLAM node to make them.
 NO_MAP = os.environ.get("NAV2_NO_MAP") == "1"
+# NAV2_INITIALPOSE=1: after placing the robot at a crossing's start, tell a
+# localising SLAM node where it is (/initialpose), as one would in RViz.
+INITIALPOSE = os.environ.get("NAV2_INITIALPOSE") == "1"
+# NAV2_MAP_OUT=PATH: instead of the crossings, walk the empty room through
+# their starts and goals (the first NAV2_MAP_GOALS, 8), then have
+# slam_toolbox save its pose graph to PATH (for localization mode).
+MAP_OUT = os.environ.get("NAV2_MAP_OUT")
 
 
 def stamp(t):
@@ -116,6 +129,7 @@ class Sim(Node):
         self.plan = []
         self.create_subscription(Path, "/plan", self.on_plan, 10)
         self.nav = ActionClient(self, NavigateToPose, "navigate_to_pose")
+        self.initialpose_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
         self.clear = [
             self.create_client(ClearEntireCostmap, "/global_costmap/clear_entirely_global_costmap"),
             self.create_client(ClearEntireCostmap, "/local_costmap/clear_entirely_local_costmap"),
@@ -148,6 +162,37 @@ class Sim(Node):
             elif api == 1003:  # StopMove
                 self.cmd = (0.0, 0.0)
                 self.side = 0.0
+
+    def initial_pose(self):
+        x, y, yaw = self.pose
+        p = PoseWithCovarianceStamped()
+        p.header.frame_id = "map"
+        p.header.stamp = stamp(self.t)
+        p.pose.pose.position.x, p.pose.pose.position.y = float(x), float(y)
+        p.pose.pose.orientation.z = math.sin(yaw / 2)
+        p.pose.pose.orientation.w = math.cos(yaw / 2)
+        p.pose.covariance[0] = p.pose.covariance[7] = 0.01
+        p.pose.covariance[35] = 0.01
+        self.initialpose_pub.publish(p)
+
+    def go(self, gx, gy, people=()):
+        """Send a NavigateToPose goal and walk until within GOAL_TOL or
+        MAX_S; True when reached."""
+        goal = NavigateToPose.Goal()
+        goal.pose.header.frame_id = "map"
+        goal.pose.header.stamp = stamp(self.t)
+        goal.pose.pose.position.x, goal.pose.pose.position.y = float(gx), float(gy)
+        goal.pose.pose.orientation.w = 1.0
+        fut = self.nav.send_goal_async(goal)
+        while not fut.done():
+            self.step(list(people))
+        t0 = self.t
+        while self.t - t0 < MAX_S:
+            if math.hypot(gx - self.pose[0], gy - self.pose[1]) <= GOAL_TOL:
+                return True
+            self.step(list(people))
+        fut.result().cancel_goal_async()
+        return False
 
     def on_plan(self, msg):
         pts = [(p.pose.position.x, p.pose.position.y) for p in msg.poses]
@@ -293,6 +338,27 @@ class Sim(Node):
         self.t += DT
 
 
+def map_room(sim, data):
+    """Walk the empty room through the crossings' starts and goals, then
+    save slam_toolbox's pose graph to MAP_OUT."""
+    from slam_toolbox.srv import SerializePoseGraph
+
+    n = int(os.environ.get("NAV2_MAP_GOALS", "8"))
+    for c in data["crossings"][:n]:
+        for gx, gy in (c["goal"], c["start"]):
+            ok = sim.go(gx, gy)
+            print(json.dumps({"to": [gx, gy], "reached": ok}), flush=True)
+    cl = sim.create_client(SerializePoseGraph, "/slam_toolbox/serialize_map")
+    while not cl.wait_for_service(timeout_sec=0.0):
+        sim.step([])
+    req = SerializePoseGraph.Request()
+    req.filename = MAP_OUT
+    fut = cl.call_async(req)
+    while not fut.done():
+        sim.step([])
+    print(json.dumps({"saved": MAP_OUT, "result": fut.result().result}), flush=True)
+
+
 def main():
     data = json.load(open(sys.argv[1]))
     out = open(sys.argv[2], "a")
@@ -317,6 +383,10 @@ def main():
         sim.step([])
     for _ in range(40):
         sim.step([])
+    if MAP_OUT:
+        map_room(sim, data)
+        rclpy.shutdown()
+        return
     exp_now = first["exp"]
     for c in data["crossings"]:
         if (c["run"], c["index"]) in done:
@@ -339,6 +409,8 @@ def main():
         # them; otherwise they stand at their first place.
         before = c.get("before") if os.environ.get("NAV2_WATCH") == "1" else None
         for k in range(20):
+            if INITIALPOSE and k % 5 == 0:
+                sim.initial_pose()
             sim.step(before[k // 2] if before else frames[0])
         goal = NavigateToPose.Goal()
         goal.pose = PoseStamped()
