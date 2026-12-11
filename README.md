@@ -14,13 +14,15 @@ numbers, with real people (THÖR). Click a GIF for its repository.
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
-<img src="docs/media/thor_collisions_light.png" width="100%" alt="Collisions on 197 THÖR crossings: real Nav2 MPPI 46.2 %, a Nav2-style navigator 38.6 %, real Nav2 DWB 27.4 %, our planner with people as still obstacles 25.9 %; on a forecast, a Go2 in MuJoCo on its own laser 10.7 % (8.8 % planned for its response), a point robot on its own laser 1.5 %, on motion capture 0.5 %">
+<img src="docs/media/thor_collisions_light.png" width="100%" alt="Collisions on 197 THÖR crossings. People as recorded: real Nav2 MPPI 46.2 %, a Nav2-style navigator 38.6 %, real Nav2 DWB 27.4 %, our planner with people as still obstacles 25.9 %; on a forecast, a Go2 in MuJoCo on its own laser 10.7 % (8.8 % planned for its response), a point robot on its own laser 1.5 %, on motion capture 0.5 %. People who step aside: Nav2-style 16.8 %, still obstacles 17.8 %, Go2 5.2 %, point robot 0 %">
 </picture>
 
 Crossing a room through people recorded in THÖR, a point robot that plans
 on where people will be collides in 1 to 3 of 197 crossings, and a legged
 Go2 in a physics simulator in about one in ten; Nav2, planning on where
-they stand, in 54 to 91 ([details](#without-the-crossings-that-start-in-contact);
+they stand, in 54 to 91. When people step aside for the robot, the
+costmap navigators still collide in about one in six, the Go2 in one in
+twenty, the point robot in none ([details](#without-the-crossings-that-start-in-contact);
 `scripts/thor_chart.py` draws it).
 
 <table>
@@ -298,6 +300,8 @@ collides there, whatever it does. Leaving them out, on the other 197
 | Go2 in MuJoCo, laser and tracker (3 seeds) | as recorded | 10.7 % | 95 % | 10.6 s |
 | Go2, planned for a 0.3 s response (3 seeds) | as recorded | 8.8 % | 97 % | 11.3 s |
 | `cv` / `tracked` | step aside | **0.0 %** (0.0-1.9) | 100 % | 7.6 / 7.9 s |
+| costmap obstacles (`static`) | step aside | 17.8 % (13.1-23.6) | 100 % | 7.4 s |
+| Nav2-style navigator | step aside | 16.8 % (12.2-22.6) | 100 % | 8.8 s |
 | Go2, laser and tracker (3 seeds) | step aside | 5.2 %, no falls | 100 % | 10.9 s |
 
 The mean time of the Go2 rows is over the crossings that arrived; for the
