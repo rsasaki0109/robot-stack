@@ -264,7 +264,39 @@ crossing still finishes, in the same time.
 In 11 of these crossings, someone is within 0.5 m of the robot when it
 starts, and 10 of them are still in contact after its first step. Every
 model collides in those 10, which makes 4.8 % the floor here. The forecast
-collides in one more (see [what the body costs](#what-the-body-costs)).
+collides in one more. [Without them](#without-the-crossings-that-start-in-contact),
+every method is compared on the 197 crossings a robot can get through.
+
+### Without the crossings that start in contact
+
+In 11 of the 208 crossings, a recorded person is within 0.5 m of the
+start at the first instant (`scripts/thor_start_contact.py`,
+[list](results/thor_crossing_16_start_in_contact.jsonl)). Every method
+collides there, whatever it does. Leaving them out, on the other 197
+([full output](results/thor_crossing_16_without_start_contact.txt)):
+
+| method | people | collisions (95 % CI) | reached | mean time |
+|---|---|---:|---:|---:|
+| **constant-velocity forecast (`cv`)** | as recorded | **0.5 %** (0.1-2.8) | 100 % | 7.6 s |
+| **the robot's own laser and tracker (`tracked`)** | as recorded | **1.5 %** (0.5-4.4) | 100 % | 7.9 s |
+| costmap obstacles (`static`) | as recorded | 25.9 % (20.3-32.4) | 100 % | 7.6 s |
+| Nav2-style navigator | as recorded | 38.6 % (32.1-45.5) | 100 % | 8.7 s |
+| real Nav2, DWB | as recorded | 27.4 % (21.7-34.0) | 97 % | 10.3 s |
+| real Nav2, DWB tuned cautious / slow | as recorded | 31.0 % / 41.1 % | 98 % / 94 % | 10.9 / 15.6 s |
+| real Nav2, MPPI (default / cautious / slow) | as recorded | 46.2-47.2 % | 97-99 % | 17.8-19.3 s |
+| Go2 in MuJoCo, laser and tracker (3 seeds) | as recorded | 10.7 % | 95 % | 10.6 s |
+| Go2, planned for a 0.3 s response (3 seeds) | as recorded | 8.8 % | 97 % | 11.3 s |
+| `cv` / `tracked` | step aside | **0.0 %** (0.0-1.9) | 100 % | 7.6 / 7.9 s |
+| Go2, laser and tracker (3 seeds) | step aside | 5.2 %, no falls | 100 % | 10.9 s |
+
+The mean time of the Go2 rows is over the crossings that arrived; for the
+others it counts 40 s for any that did not.
+
+**On the crossings a robot can get through, the point robot planning on
+its own laser collides in 3 of 197; real Nav2 with DWB in 54.** Paired,
+only the tracker's robot collided in 1 and only Nav2 in 52
+(p = 1e-14). The Go2, legs and all, collides in a tenth of them among
+people who do not react, and in a twentieth among people who do.
 
 ### When people step aside
 

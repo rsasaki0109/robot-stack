@@ -3,7 +3,10 @@
 reached, mean time of those that reached) from JSON lines that carry a
 "variant" field, and paired counts between two variants.
 
-    python3 scripts/go2/summary.py results/thor_crossing_16_go2_variants.jsonl [A B]
+    python3 scripts/go2/summary.py results/thor_crossing_16_go2_variants.jsonl [A B] [--exclude FILE]
+
+`--exclude FILE` leaves out the crossings in FILE (JSON lines with "run" and
+"index"), e.g. those that start in contact (`scripts/thor_start_contact.py`).
 """
 
 import json
@@ -23,10 +26,17 @@ def mcnemar(b, c):
 
 
 def main():
+    args = sys.argv[1:]
+    exclude = set()
+    if "--exclude" in args:
+        i = args.index("--exclude")
+        exclude = {(r["run"], r["index"]) for r in map(json.loads, open(args[i + 1]))}
+        del args[i : i + 2]
     rows = defaultdict(list)
-    for line in open(sys.argv[1]):
+    for line in open(args[0]):
         r = json.loads(line)
-        rows[r["variant"]].append(r)
+        if (r["run"], r["index"]) not in exclude:
+            rows[r["variant"]].append(r)
     print(f"{'variant':24s} {'n':>4s} {'collisions':>11s} {'contact':>8s} {'falls':>6s} "
           f"{'reached':>8s} {'time':>6s}")
     for v, rs in rows.items():
@@ -35,8 +45,8 @@ def main():
         t = [r["time_s"] for r in rs if r["reached"]]
         print(f"{v:24s} {n:4d} {pct('collided'):10.1f}% {pct('contact'):7.1f}% {pct('fell'):5.1f}% "
               f"{pct('reached'):7.1f}% {sum(t) / len(t):5.1f}s")
-    if len(sys.argv) >= 4:
-        a, b = sys.argv[2], sys.argv[3]
+    if len(args) >= 3:
+        a, b = args[1], args[2]
         key = lambda r: (r["run"], r["index"], r.get("seed", 0))  # noqa: E731
         ra = {key(r): r for r in rows[a]}
         rb = {key(r): r for r in rows[b]}

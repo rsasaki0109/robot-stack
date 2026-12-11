@@ -5,7 +5,9 @@ per-crossing outcomes (thor_crossing --outcomes) on the same crossings.
 
 The first argument may list several outcome files, comma-separated. A
 name with a "-" in it (e.g. go2-mujoco=go2.jsonl) is its label as given;
-others are labelled nav2-NAME.
+others are labelled nav2-NAME. `--exclude FILE` leaves out the crossings
+listed in FILE (JSON lines with "run" and "index"), e.g. those that start
+in contact (`scripts/thor_start_contact.py`).
 """
 
 import json
@@ -34,16 +36,22 @@ def mcnemar(b, c):
 
 
 def main():
+    args = sys.argv[1:]
+    exclude = set()
+    if "--exclude" in args:
+        i = args.index("--exclude")
+        exclude = {(r["run"], r["index"]) for r in map(json.loads, open(args[i + 1]))}
+        del args[i : i + 2]
     by = {}
-    for path in sys.argv[1].split(","):
+    for path in args[0].split(","):
         for line in open(path):
             r = json.loads(line)
             by.setdefault(r["method"], {})[(r["run"], r["index"])] = r
-    for arg in sys.argv[2:]:
+    for arg in args[1:]:
         name, path = arg.split("=", 1)
         by[name if "-" in name else "nav2-" + name] = {(r["run"], r["index"]): r for r in map(json.loads, open(path))}
-    keys = set.intersection(*(set(v) for v in by.values()))
-    print(f"{len(keys)} crossings in common")
+    keys = set.intersection(*(set(v) for v in by.values())) - exclude
+    print(f"{len(keys)} crossings in common" + (f", {len(exclude)} left out" if exclude else ""))
     print(f"  {'method':<18} {'collisions':>10} {'95% CI':>14} {'reached':>8} {'mean time':>10} {'mean min clear':>15}")
     for m, rows in by.items():
         rs = [rows[k] for k in keys]
