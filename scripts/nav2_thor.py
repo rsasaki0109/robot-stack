@@ -236,8 +236,9 @@ class Sim(Node):
         inside = (ix >= 0) & (iy >= 0) & (ix < occ.shape[1]) & (iy < occ.shape[0])
         hit = ~inside
         hit[inside] = occ[iy[inside], ix[inside]]
-        first = np.where(hit.any(axis=1), hit.argmax(axis=1), len(steps) - 1)
-        ranges = np.minimum(ranges, steps[first])
+        # A beam that meets no wall reads RANGE_MAX (no return), not its
+        # last step.
+        ranges = np.where(hit.any(axis=1), steps[hit.argmax(axis=1)], RANGE_MAX)
         for p in people:
             c = np.array(p) - np.array([x, y])
             b = d @ c
