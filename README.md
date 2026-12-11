@@ -786,6 +786,34 @@ reacting as fitted:**
   goes straight where Qolo waited, threaded and slowed down; 0.5 m/s is
   still faster than Qolo's 0.43 m/s average.
 
+**Slowing down near people.** Qolo kept about 0.5 m/s however many people
+were around it (its speed and the number within 3 m barely correlate), so
+there is no speed rule to learn from it. A simple one instead:
+`THOR_SLOW_S` caps the planner's speed at the clearance to the nearest
+person, covered in that many seconds (at least 0.3 m/s, at most 1 m/s).
+Among people reacting as fitted
+([output](results/crowdbot_crossing_slow.txt)):
+
+| `THOR_SLOW_S` | off (1 m/s) | 0.5 s | 1 s | 1.5 s |
+|---|---:|---:|---:|---:|
+| static | 48.9 % | 48.9 % | 38.0 % | 45.7 % |
+| constant velocity | 42.4 % | 39.1 % | **26.1 %** | 32.6 % |
+| its mean time | 12.4 s | 13.2 s | 16.1 s | 20.4 s |
+
+- At 1 s, the forecast collides in 26.1 % of the crossings, the fewest of
+  any setting here. That is fewer than at a steady 0.5 m/s (31.5 %), and it
+  arrives in 16 s instead of 23 s.
+- Paired with the forecast at 1 m/s on the same crossings: 7 against 22,
+  p = 0.008. That is 0.024 after correcting for picking the best of three
+  settings on the same data.
+- **On THÖR the same rule hurts**
+  ([output](results/thor_crossing_16_slow.txt)). The forecast's collisions
+  rise from 5.3 % to 22.6 % (36 against 0), and from 4.8 % to 12.0 % with
+  people who step aside. There, people who do not expect a robot walk into
+  one that slows in their way.
+- Slowing down pays only where people make room as these did, so it stays
+  off by default.
+
 ### A legged robot in a physics simulator
 
 Above, the robot is a point that moves exactly where it plans. Here it is a

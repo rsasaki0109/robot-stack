@@ -39,7 +39,9 @@
 //!   its path, or 0.5 m to its left: the people made room for Qolo, there
 //!   and then, and a replay keeps that room where Qolo was; next to it,
 //!   the same with people reacting as `--fit` found.
-//! - `THOR_SPEED` and `NAV2_SPEED` set the robot's top speed (1 m/s).
+//! - `THOR_SPEED` and `NAV2_SPEED` set the robot's top speed (1 m/s);
+//!   `THOR_SLOW_S` slows `static`, `cv` and `anticipate` near people
+//!   (`thor_crossing`).
 //!
 //! ```bash
 //! python3 scripts/crowdbot_tracks.py DATA data/crowdbot

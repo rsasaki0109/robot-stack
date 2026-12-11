@@ -50,6 +50,10 @@
 //! - **Planner:** with no plan under the risk threshold, the least risky
 //!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
 //!   turns that off and the robot stands where it is.
+//! - **Slowing down near people:** `THOR_SLOW_S` > 0 caps the planner's
+//!   speed at the clearance to the nearest person seen, covered in that
+//!   many seconds, and at least `THOR_SLOW_MIN` (0.3 m/s); `THOR_SPEED`
+//!   sets the top speed (1 m/s).
 //! - **Real Nav2:** `--export FILE` writes the crossings (walls, start,
 //!   goal, people every 0.1 s, and the second before) as JSON for `scripts/nav2_thor.py`;
 //!   `--outcomes FILE` writes one JSON line per crossing and method to

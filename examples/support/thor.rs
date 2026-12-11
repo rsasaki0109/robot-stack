@@ -549,6 +549,21 @@ pub(crate) fn episode_with(
                 }
             });
         }
+        // THOR_SLOW_S > 0: no faster than covers the clearance to the
+        // nearest person seen in that many seconds (THOR_SLOW_MIN at least).
+        let mut speed = env_f("THOR_SPEED", 1.0);
+        let slow_s = env_f("THOR_SLOW_S", 0.0);
+        if slow_s > 0.0 {
+            let clear = forecast
+                .agents
+                .iter()
+                .filter_map(|a| a.modes.first()?.states.first())
+                .map(|s| {
+                    s.position_m.truncate().distance(p.truncate()) - ROBOT_RADIUS_M - PED_RADIUS_M
+                })
+                .fold(f64::INFINITY, f64::min);
+            speed = speed.min((clear / slow_s).max(env_f("THOR_SLOW_MIN", 0.3)));
+        }
         let problem = NavProblem {
             map: map.clone(),
             forecast: Arc::new(forecast),
@@ -558,7 +573,7 @@ pub(crate) fn episode_with(
             goal_tolerance_m: 0.4,
             robot_radius_m: ROBOT_RADIUS_M,
             limits: KinematicLimits {
-                max_speed_mps: env_f("THOR_SPEED", 1.0),
+                max_speed_mps: speed,
                 max_vertical_speed_mps: 0.0,
             },
             risk_threshold: 0.05,
