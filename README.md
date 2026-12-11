@@ -640,6 +640,31 @@ What this leaves out:
 The top of `scripts/go2/go2_thor.py` says how to run it, and its
 environment variables set the variants above.
 
+#### Counting on people to step aside
+
+If people make way, could the robot plan on it? `--anticipate` shifts each
+person's constant-velocity forecast by the same social force and spring
+(`step_aside` in `examples/support/thor.rs`), against where the robot will
+be. Same 208 crossings, people as recorded or stepping aside, paired
+against the plain forecast (outputs:
+[last plan](results/thor_crossing_16_anticipate.txt),
+[stepping aside](results/thor_crossing_16_anticipate_react.txt);
+[straight line](results/thor_crossing_16_anticipate_line.txt),
+[stepping aside](results/thor_crossing_16_anticipate_line_react.txt)):
+
+| forecast | collisions, recorded | collisions, stepping aside | mean time, stepping aside |
+|---|---:|---:|---:|
+| constant velocity | 5.3 % | 4.8 % | 7.6 s |
+| + step aside from the last plan | 5.8 % (1 vs 0) | 4.8 % (0 vs 0) | 7.6 s |
+| + step aside from the straight line to the goal | 8.2 % (6 vs 0, p = 0.03) | 4.8 % (0 vs 0) | 7.5 s |
+
+Nothing to gain here: the forecast robot is already barely slower than
+the costmap one (7.6 s against 7.4 s), so people making room cannot make
+it much faster. Against the last
+plan, which already avoids people, the expected sidestep is small. Against
+the straight line it is large, and when people do not in fact step aside
+the robot collides more.
+
 ### Knowing where people go does not help here (yet)
 
 THÖR's participants walk between a few goals, so a forecaster that knows

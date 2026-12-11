@@ -11,7 +11,9 @@ use robot_stack::foresight::{
     AgentForecast, AgentTrack, ConstantVelocityForecaster, ForecastSet, Forecaster, ForesightError,
     Provenance, TimedState, TrajectoryMode,
 };
-use robot_stack::navigation::{KinematicLimits, NavProblem, SpaceTimeAstar, VoxelGrid};
+use robot_stack::navigation::{
+    KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
+};
 
 pub(crate) const FRAME_DT_S: f64 = 0.4;
 pub(crate) const ROBOT_RADIUS_M: f64 = 0.25;
@@ -343,6 +345,47 @@ impl Offsets {
     }
 }
 
+/// The forecast of people who will step aside: each mode of each person is
+/// pushed off its path by the same social force and spring as
+/// [`Offsets::step`], against the robot at `robot(t)` (its last plan), so
+/// the robot plans on people making way for it.
+pub(crate) fn step_aside(forecast: &mut ForecastSet, r: &Reaction, robot: impl Fn(f64) -> DVec3) {
+    const DT_S: f64 = 0.05;
+    for agent in &mut forecast.agents {
+        for mode in &mut agent.modes {
+            let path = mode.clone();
+            let (mut off, mut vel) = (DVec3::ZERO, DVec3::ZERO);
+            let mut t = mode.states.first().map_or(0.0, |s| s.t_s);
+            for k in 0..mode.states.len() {
+                let (end, walking) = (mode.states[k].t_s, mode.states[k].velocity_mps);
+                while t + 1e-9 < end {
+                    let dt = DT_S.min(end - t);
+                    t += dt;
+                    let at = path.position_at(t).unwrap_or(path.states[k].position_m) + off;
+                    let away = (at - robot(t)).truncate();
+                    let d = away.length().max(1e-6);
+                    let n = (away / d).extend(0.0);
+                    let walking = walking.truncate().normalize_or_zero();
+                    let cos = if walking == glam::DVec2::ZERO {
+                        1.0
+                    } else {
+                        walking.dot(-away / d)
+                    };
+                    let w = r.behind + (1.0 - r.behind) * 0.5 * (1.0 + cos);
+                    let push = r.strength_mps2
+                        * ((ROBOT_RADIUS_M + PED_RADIUS_M - d) / r.range_m).exp()
+                        * w;
+                    let acc = n * push - off * r.spring - vel * 2.0 * r.spring.sqrt();
+                    vel = (vel + acc * dt).clamp_length_max(r.max_speed_mps);
+                    off = (off + vel * dt).clamp_length_max(r.max_offset_m);
+                }
+                mode.states[k].position_m += off;
+                mode.states[k].velocity_mps += vel;
+            }
+        }
+    }
+}
+
 /// The robot at one replanning step: where it is, the plan it follows
 /// next, and the forecast it planned on.
 #[derive(Clone, Debug)]
@@ -405,7 +448,37 @@ pub(crate) fn episode_traced(
         sigma0_m: 0.05,
         sigma_growth_mps: if still { 0.0 } else { 0.15 },
     };
-    episode_with(run, map, &cv, still, reaction, t0, start, goal, trace)
+    episode_with(run, map, &cv, still, reaction, None, t0, start, goal, trace)
+}
+
+/// [`episode_traced`] with the cv forecast of people who step aside for the
+/// robot's last plan ([`step_aside`]), people reacting with `reaction` or
+/// as recorded.
+pub(crate) fn episode_anticipating(
+    run: &Run,
+    map: &Arc<VoxelGrid>,
+    reaction: Option<Reaction>,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+) -> (bool, bool, f64, f64) {
+    let cv = ConstantVelocityForecaster {
+        dt_s: 0.2,
+        sigma0_m: 0.05,
+        sigma_growth_mps: 0.15,
+    };
+    episode_with(
+        run,
+        map,
+        &cv,
+        false,
+        reaction,
+        Some(Reaction::default()),
+        t0,
+        start,
+        goal,
+        &mut Vec::new(),
+    )
 }
 
 /// One crossing with any forecaster of the people.
@@ -416,6 +489,7 @@ pub(crate) fn episode_with(
     forecaster: &dyn Forecaster,
     still: bool,
     reaction: Option<Reaction>,
+    anticipate: Option<Reaction>,
     t0: f64,
     start: DVec3,
     goal: DVec3,
@@ -433,17 +507,31 @@ pub(crate) fn episode_with(
     let (mut p, mut t) = (start, t0);
     let mut min_clear = f64::INFINITY;
     let mut offsets = Offsets::default();
+    let mut last: Option<Trajectory3> = None;
     while t < t0 + MAX_EPISODE_S {
         if p.distance(goal) <= 0.4 {
             return (min_clear <= 0.0, true, t - t0, min_clear);
         }
-        let forecast = forecaster
+        let mut forecast = forecaster
             .forecast(
                 &run.tracks_shifted(t, still, |id, tt| offsets.at(id, tt).0),
                 t,
                 6.0,
             )
             .expect("forecast");
+        if let Some(r) = &anticipate {
+            // THOR_ANTICIPATE=line: people step aside from the straight
+            // line to the goal at full speed, not the last plan.
+            let line = std::env::var("THOR_ANTICIPATE").is_ok_and(|v| v == "line");
+            step_aside(&mut forecast, r, |tt| {
+                if line {
+                    let to = goal - p;
+                    p + to.normalize_or_zero() * (tt - t).max(0.0).min(to.length())
+                } else {
+                    last.as_ref().and_then(|tr| tr.position_at(tt)).unwrap_or(p)
+                }
+            });
+        }
         let problem = NavProblem {
             map: map.clone(),
             forecast: Arc::new(forecast),
@@ -459,6 +547,7 @@ pub(crate) fn episode_with(
             risk_threshold: 0.05,
         };
         let plan = planner.plan(&problem).ok();
+        last.clone_from(&plan);
         trace.push(Step {
             t_s: t,
             at: p,

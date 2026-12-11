@@ -43,6 +43,10 @@
 //!   detector and `robot-perception`'s tracker (`support/sense.rs`;
 //!   `SENSE_LEGS`, `SENSE_BEAMS`, `SENSE_RANGE_M`, `SENSE_NOISE_M` set the
 //!   laser, `SENSE_STATS` prints how well it detected).
+//! - `anticipate` (with `--anticipate`): the `cv` forecast with each
+//!   person stepping aside for the robot as `Reaction` has them
+//!   (`support/thor.rs`, `step_aside`), against the robot's last plan, or
+//!   with `THOR_ANTICIPATE=line` against the straight line to the goal.
 //! - **Planner:** with no plan under the risk threshold, the least risky
 //!   one (`SpaceTimeAstar::fallback_risk_weight_s`, 50); `THOR_LEAST_RISK=0`
 //!   turns that off and the robot stands where it is.
@@ -53,7 +57,7 @@
 //!
 //! ```bash
 //! python3 scripts/thor_tracks.py data/thor
-//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor] [--nav2] [--tracked]
+//! cargo run --release --example thor_crossing --features navigation -- data/thor [starts_per_run] [--react] [--goal] [--floor] [--nav2] [--tracked] [--anticipate]
 //! ```
 
 use std::collections::BTreeMap;
@@ -69,8 +73,8 @@ mod sense;
 mod thor;
 
 use thor::{
-    crossings, episode, episode_nav2, episode_reactive, episode_with, floor_forecaster, free_space,
-    room, GoalForecaster, Reaction, Run, CELL_M, RUNS,
+    crossings, episode, episode_anticipating, episode_nav2, episode_reactive, episode_with,
+    floor_forecaster, free_space, room, GoalForecaster, Reaction, Run, CELL_M, RUNS,
 };
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -102,6 +106,9 @@ fn main() {
     }
     let with_nav2 = args.iter().any(|a| a == "--nav2");
     let with_tracked = args.iter().any(|a| a == "--tracked");
+    if args.iter().any(|a| a == "--anticipate") {
+        methods.push("anticipate");
+    }
     if with_nav2 {
         methods.push("nav2");
     }
@@ -202,6 +209,9 @@ fn main() {
                                             _ if m == "tracked" => {
                                                 episode_tracked(run, map, free, react, t0, s, g)
                                             }
+                                            _ if m == "anticipate" => {
+                                                episode_anticipating(run, map, react, t0, s, g)
+                                            }
                                             _ if m == "nav2" => {
                                                 episode_nav2(run, free, react, t0, s, g)
                                             }
@@ -211,6 +221,7 @@ fn main() {
                                                 floor,
                                                 false,
                                                 react,
+                                                None,
                                                 t0,
                                                 s,
                                                 g,
@@ -222,6 +233,7 @@ fn main() {
                                                 goals,
                                                 false,
                                                 react,
+                                                None,
                                                 t0,
                                                 s,
                                                 g,
@@ -287,6 +299,9 @@ fn main() {
         if with_nav2 {
             pairs.push(("tracked", "nav2"));
         }
+    }
+    if methods.contains(&"anticipate") {
+        pairs.push(("anticipate", "cv"));
     }
     for (a, b) in &pairs {
         let (mut only_a, mut only_b) = (0, 0);
