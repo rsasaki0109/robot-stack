@@ -40,6 +40,9 @@
 //!   its path, or 0.5 m to its left: the people made room for Qolo, there
 //!   and then, and a replay keeps that room where Qolo was; next to it,
 //!   the same with people reacting as `--fit` found.
+//! - `--tracked` (`--features navigation,perception`): also `tracked`,
+//!   the forecast planner on what a simulated laser sees and its tracker
+//!   follows (`support/sense.rs`, as `thor_crossing --tracked`).
 //! - `THOR_SPEED` and `NAV2_SPEED` set the robot's top speed (1 m/s);
 //!   `THOR_SLOW_S` slows `static`, `cv` and `anticipate` near people
 //!   (`thor_crossing`).
@@ -61,6 +64,9 @@ use glam::DVec3;
 
 #[path = "support/nav2.rs"]
 mod nav2;
+#[cfg(feature = "perception")]
+#[path = "support/sense.rs"]
+mod sense;
 #[path = "support/thor.rs"]
 mod thor;
 
@@ -179,7 +185,11 @@ fn main() {
         .iter()
         .position(|a| a == "--outcomes")
         .and_then(|i| args.get(i + 1));
-    let methods = ["qolo", "static", "cv", "nav2", "anticipate"];
+    let mut methods = vec!["qolo", "static", "cv", "nav2", "anticipate"];
+    if args.iter().any(|a| a == "--tracked") {
+        methods.push("tracked");
+    }
+    let methods = methods;
     let mut seqs: Vec<String> = std::fs::read_dir(data)
         .expect("data dir")
         .filter_map(|e| {
@@ -236,6 +246,9 @@ fn main() {
                                 let r = match (m, react) {
                                     ("qolo", _) => as_driven(run, path, t0, ta),
                                     ("nav2", _) => episode_nav2(run, free, react, t0, s, g),
+                                    ("tracked", _) => {
+                                        episode_tracked(run, map, free, react, t0, s, g)
+                                    }
                                     ("anticipate", _) => episode_with(
                                         run,
                                         map,
@@ -296,7 +309,12 @@ fn main() {
         ("nav2", "static"),
         ("anticipate", "cv"),
         ("anticipate", "nav2"),
-    ] {
+        ("tracked", "cv"),
+        ("tracked", "static"),
+    ]
+    .into_iter()
+    .filter(|(a, b)| methods.contains(a) && methods.contains(b))
+    {
         let (mut only_a, mut only_b) = (0, 0);
         for r in paired.values() {
             match (r.get(a), r.get(b)) {
@@ -674,4 +692,32 @@ fn print_table(name: &str, t: &BTreeMap<&str, Tally>, methods: &[&str]) {
             x.min_clearance_m / n
         );
     }
+}
+
+/// The forecast planner on what the robot's own laser tracks among these
+/// people (`support/sense.rs`, as `thor_crossing --tracked`).
+#[cfg(feature = "perception")]
+fn episode_tracked(
+    run: &Run,
+    map: &std::sync::Arc<robot_stack::navigation::VoxelGrid>,
+    free: &std::collections::HashSet<(i64, i64)>,
+    react: Option<Reaction>,
+    t0: f64,
+    start: DVec3,
+    goal: DVec3,
+) -> Outcome {
+    sense::episode_sensed(run, map, free, react, t0, start, goal, &mut Vec::new())
+}
+
+#[cfg(not(feature = "perception"))]
+fn episode_tracked(
+    _: &Run,
+    _: &std::sync::Arc<robot_stack::navigation::VoxelGrid>,
+    _: &std::collections::HashSet<(i64, i64)>,
+    _: Option<Reaction>,
+    _: f64,
+    _: DVec3,
+    _: DVec3,
+) -> Outcome {
+    panic!("--tracked needs --features navigation,perception");
 }

@@ -27,7 +27,8 @@
 //! - **Out** (stdout), one line per scan: `{"tracks": [[x, y, vx, vy]],
 //!   (the confirmed and lost tracks the forecast is made of)
 //!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
-//!   empty when there is none, with why in `plan_error`).
+//!   empty when there is none, with why in `plan_error`, and how long
+//!   the planner took in `plan_ms`).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -39,8 +40,15 @@
 //!   `scripts/crowdbot_perception.py`), and the tracker's `--gate M` (off:
 //!   a track and a detection farther apart are never paired), `--accel A`
 //!   (1: how fast people's velocity may change, m²/s³) and `--confirm N`
-//!   (2 detections make a track), and the planner's `--expansions N`
-//!   (60000: cells it may expand before it gives up). On real lidar in a crowd `--gate 0.5
+//!   (2 detections make a track), the point detector's `--person-points N`
+//!   (10: points in a person), `--person-height M` (0.6: from their lowest
+//!   point to their highest) and `--split` (a group too wide for one
+//!   person, people standing close, is joined again at half the distance,
+//!   down to `--split-link M`, 0.075; on CrowdBot with `--person-points
+//!   20` it finds a third to twice as many people at the same precision), and
+//!   the planner's `--expansions N` (60000: cells it may expand before it
+//!   gives up) and `--hard-expansions N` (off: as many for the search
+//!   that rejects risk, before the least-risk one). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -192,6 +200,8 @@ struct Options {
     accel: f64,
     confirm: u32,
     expansions: usize,
+    hard_expansions: usize,
+    detect: Detect,
 }
 
 impl Options {
@@ -226,6 +236,13 @@ impl Options {
             accel: flag("--accel", 1.0),
             confirm: flag("--confirm", 2.0) as u32,
             expansions: flag("--expansions", 60_000.0) as usize,
+            hard_expansions: flag("--hard-expansions", 0.0) as usize,
+            detect: Detect {
+                min_points: flag("--person-points", 10.0) as usize,
+                min_height_m: flag("--person-height", 0.6),
+                split: args.iter().any(|a| a == "--split"),
+                split_link_m: flag("--split-link", 0.075),
+            },
         }
     }
 }
@@ -353,7 +370,7 @@ fn given_forecast(
 /// nearest return per beam, this keeps the points of people seen past
 /// others' shoulders or between them, by the lidar's other rings; the
 /// height leaves out bags, carts' edges and what lies on stalls.
-fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64) -> Vec<DVec3> {
+fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64, d: &Detect) -> Vec<DVec3> {
     let (c, s) = (yaw.cos(), yaw.sin());
     let pts: Vec<DVec3> = v["points"]
         .as_array()
@@ -366,10 +383,35 @@ fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64) -> Vec<DV
         })
         .filter(|p| !map.on_wall(*p))
         .collect();
-    // Join points within LINK of each other (union-find over a LINK grid).
-    const LINK: f64 = 0.3;
-    let key = |p: &DVec3| ((p.x / LINK).floor() as i64, (p.y / LINK).floor() as i64);
-    let flat = |p: DVec3| p.truncate().extend(0.0);
+    let mut people = Vec::new();
+    // Groups too wide for one person are people standing close: with
+    // `split`, joined again at half the distance, down to `split_link_m`.
+    let mut todo = vec![(pts, 0.3)];
+    while let Some((pts, link)) = todo.pop() {
+        for g in groups(&pts, link) {
+            let (lo, hi) = g
+                .iter()
+                .fold((g[0], g[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+            let tall = hi.z - lo.z >= d.min_height_m || lo.z.is_nan();
+            let wide = flat(lo).distance(flat(hi)) > 1.2;
+            if wide && d.split && link / 2.0 >= d.split_link_m - 1e-9 {
+                todo.push((g, link / 2.0));
+            } else if g.len() >= d.min_points && !wide && tall {
+                people.push(flat(g.iter().copied().sum::<DVec3>() / g.len() as f64));
+            }
+        }
+    }
+    people
+}
+
+fn flat(p: DVec3) -> DVec3 {
+    p.truncate().extend(0.0)
+}
+
+/// Points joined when within `link` of each other on the ground
+/// (union-find over a `link` grid).
+fn groups(pts: &[DVec3], link: f64) -> Vec<Vec<DVec3>> {
+    let key = |p: &DVec3| ((p.x / link).floor() as i64, (p.y / link).floor() as i64);
     let mut by_cell: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
     for (i, p) in pts.iter().enumerate() {
         by_cell.entry(key(p)).or_default().push(i);
@@ -387,7 +429,7 @@ fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64) -> Vec<DV
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for &j in by_cell.get(&(kx + dx, ky + dy)).map_or(&[][..], |v| v) {
-                    if j < i && flat(pts[j]).distance(flat(*p)) < LINK {
+                    if j < i && flat(pts[j]).distance(flat(*p)) < link {
                         let (a, b) = (root(&mut parent, i), root(&mut parent, j));
                         parent[a] = b;
                     }
@@ -395,22 +437,50 @@ fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64) -> Vec<DV
             }
         }
     }
-    let mut groups: std::collections::HashMap<usize, Vec<DVec3>> = Default::default();
+    let mut out: std::collections::HashMap<usize, Vec<DVec3>> = Default::default();
     for (i, p) in pts.iter().enumerate() {
         let r = root(&mut parent, i);
-        groups.entry(r).or_default().push(*p);
+        out.entry(r).or_default().push(*p);
     }
-    groups
-        .into_values()
-        .filter(|g| {
-            let (lo, hi) = g
-                .iter()
-                .fold((g[0], g[0]), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
-            let tall = hi.z - lo.z >= 0.6 || lo.z.is_nan();
-            g.len() >= 10 && flat(lo).distance(flat(hi)) <= 1.2 && tall
-        })
-        .map(|g| flat(g.iter().copied().sum::<DVec3>() / g.len() as f64))
-        .collect()
+    out.into_values().collect()
+}
+
+/// What makes a group of points a person (`detect_points`).
+#[derive(Clone, Copy)]
+struct Detect {
+    min_points: usize,
+    min_height_m: f64,
+    split: bool,
+    split_link_m: f64,
+}
+
+/// The planner's plan from the robot's pose. With `hard_expansions` (and
+/// no body response or limits, so the start's velocity does not matter):
+/// the search that rejects risk gets only that many cells, and when it
+/// finds no plan the least-risk search gets the full budget; without it,
+/// both get the full budget.
+fn plan(
+    planner: &SpaceTimeAstar,
+    hard_expansions: usize,
+    problem: &NavProblem,
+    vel: DVec3,
+    yaw: f64,
+) -> Result<Trajectory3, robot_stack::foresight::ForesightError> {
+    let free_start = planner.response_s <= 0.0 && planner.body_limits.is_none();
+    if hard_expansions == 0 || !free_start {
+        return planner.plan_from_pose(problem, vel, yaw);
+    }
+    let hard = SpaceTimeAstar {
+        max_expansions: hard_expansions,
+        fallback_risk_weight_s: 0.0,
+        ..*planner
+    };
+    match hard.plan_from_pose(problem, vel, yaw) {
+        Err(robot_stack::foresight::ForesightError::NoSolution(_)) => {
+            planner.plan_least_risk(problem)
+        }
+        r => r,
+    }
 }
 
 /// 3 s of the plan every 0.1 s from `t`, as `[t, x, y]`.
@@ -437,6 +507,8 @@ fn main() {
         accel,
         confirm,
         expansions,
+        hard_expansions,
+        detect,
     } = Options::parse(&args);
     let laser = Laser {
         beams: BEAMS,
@@ -497,7 +569,7 @@ fn main() {
             0.0,
         );
         if v.get("points").is_some() {
-            senses.track(detect_points(&v, map, o, yaw), t);
+            senses.track(detect_points(&v, map, o, yaw, &detect), t);
         } else {
             senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
         }
@@ -537,13 +609,15 @@ fn main() {
                 },
                 risk_threshold: 0.05,
             };
-            match planner.plan_from_pose(&problem, vel, yaw) {
+            let started = std::time::Instant::now();
+            match plan(&planner, hard_expansions, &problem, vel, yaw) {
                 Ok(tr) => reply["plan"] = serde_json::json!(sample(&tr, t)),
                 Err(e) => {
                     reply["plan"] = serde_json::json!([]);
                     reply["plan_error"] = serde_json::json!(e.to_string());
                 }
             }
+            reply["plan_ms"] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");

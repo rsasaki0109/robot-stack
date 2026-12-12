@@ -1,0 +1,54 @@
+Planner time on CrowdBot (crowdbot_plans.py run ... -- --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 [--expansions N | --hard-expansions N]); timings with other jobs running on the same 4 cores
+
+## the search that rejects risk capped (--hard-expansions): the same plans
+within 0.5 m of a reference person within 1 s:
+  full       plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  hard15k    plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  hard5k     plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  paired on 366 plans: only full 0, only hard15k 0, p = 1
+  paired on 366 plans: only hard15k 0, only hard5k 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  full       plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  hard15k    plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  hard5k     plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  paired on 366 plans: only full 0, only hard15k 0, p = 1
+  paired on 366 plans: only hard15k 0, only hard5k 0, p = 1
+full: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 103 ms, 95th 1419 ms, 18% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+hard15k: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 104 ms, 95th 1448 ms, 19% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+hard5k: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 105 ms, 95th 1313 ms, 19% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+
+## the whole budget (--expansions)
+within 0.5 m of a reference person within 1 s:
+  60k        plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  30k        plan  17/345   4.9%  straight   3.2%  Qolo  0.9%  (plan against straight: 10 vs 4, p = 0.18)
+  20k        plan  16/321   5.0%  straight   3.4%  Qolo  0.9%  (plan against straight: 9 vs 4, p = 0.27)
+  10k        plan  15/285   5.3%  straight   3.9%  Qolo  1.1%  (plan against straight: 8 vs 4, p = 0.39)
+  paired on 345 plans: only 60k 0, only 30k 0, p = 1
+  paired on 321 plans: only 30k 0, only 20k 0, p = 1
+  paired on 285 plans: only 20k 0, only 10k 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  60k        plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  30k        plan  77/345  22.3%  straight  30.7%  Qolo  2.3%  (plan against straight: 13 vs 42, p = 0.00011)
+  20k        plan  72/321  22.4%  straight  30.8%  Qolo  2.5%  (plan against straight: 11 vs 38, p = 0.00014)
+  10k        plan  64/285  22.5%  straight  30.2%  Qolo  2.8%  (plan against straight: 10 vs 32, p = 0.00094)
+  paired on 345 plans: only 60k 0, only 30k 0, p = 1
+  paired on 321 plans: only 30k 0, only 20k 0, p = 1
+  paired on 285 plans: only 20k 0, only 10k 0, p = 1
+60k: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 72 ms, 95th 1032 ms, 12% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+30k: of 17 plans conflicting within 1 s, the brain tracked that person in 4
+  answer with a plan: median 90 ms, 95th 940 ms, 19% over 0.4 s; 31 without a plan (no solution: expansion budget exhausted)
+20k: of 16 plans conflicting within 1 s, the brain tracked that person in 4
+  answer with a plan: median 90 ms, 95th 719 ms, 16% over 0.4 s; 55 without a plan (no solution: expansion budget exhausted)
+10k: of 15 plans conflicting within 1 s, the brain tracked that person in 3
+  answer with a plan: median 107 ms, 95th 389 ms, 4% over 0.4 s; 91 without a plan (no solution: expansion budget exhausted)
+## where the time goes (60000 expansions, plan_ms from nav_brain)
+answer median 72 ms, the planner median 55 ms; 44 answers over 400 ms, in all of them the planner took over 90% of it
+tracks: median 34 in slow answers, 26 in the others; goal 7.7 m away against 7.3 m; correlation of planner time with tracks 0.25, with the goal distance 0.25
+60000 expansions: planner median 55 ms, 95th 1022, max 1615, over 400 ms 11.4%
+30000 expansions: planner median 69 ms, 95th 929, max 1851, over 400 ms 18.3%
+20000 expansions: planner median 71 ms, 95th 702, max 1196, over 400 ms 15.6%
+10000 expansions: planner median 77 ms, 95th 378, max 578, over 400 ms 3.4%

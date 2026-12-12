@@ -1,0 +1,217 @@
+CrowdBot_v2 (Zenodo 10.5281/zenodo.17694140, CC BY 4.0), processed_1203_manual_defaced: the point detector, with groups too wide for one person split
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 31.6 tracks
+recall 51.6%  precision 42.3%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 54.6%
+velocity error: all median 0.15 m/s, 90th 0.44 m/s (n 5901)
+velocity error: moving (> 0.3 m/s) median 0.17 m/s, 90th 0.46 m/s (n 2819)
+where they are 1s later: brain's constant velocity median 0.28 m, 90th 0.67 m (n 5740)
+   the same, but standing still when faster than 1.5 m/s median 0.28 m, 90th 0.67 m (n 5740)
+   standing still median 0.36 m, 90th 0.90 m (n 5740); reference's constant velocity median 0.13 m, 90th 0.30 m (n 4901)
+where they are 2s later: brain's constant velocity median 0.50 m, 90th 1.19 m (n 3945)
+   the same, but standing still when faster than 1.5 m/s median 0.50 m, 90th 1.19 m (n 3945)
+   standing still median 0.51 m, 90th 1.73 m (n 3945); reference's constant velocity median 0.29 m, 90th 0.72 m (n 3418)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 17.7 tracks
+recall 34.4%  precision 42.2%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 54.8%
+velocity error: all median 0.17 m/s, 90th 0.48 m/s (n 4817)
+velocity error: moving (> 0.3 m/s) median 0.20 m/s, 90th 0.51 m/s (n 2325)
+where they are 1s later: brain's constant velocity median 0.29 m, 90th 0.75 m (n 4764)
+   the same, but standing still when faster than 1.5 m/s median 0.29 m, 90th 0.76 m (n 4764)
+   standing still median 0.40 m, 90th 1.09 m (n 4764); reference's constant velocity median 0.12 m, 90th 0.26 m (n 4150)
+where they are 2s later: brain's constant velocity median 0.49 m, 90th 1.23 m (n 3533)
+   the same, but standing still when faster than 1.5 m/s median 0.49 m, 90th 1.23 m (n 3533)
+   standing still median 0.65 m, 90th 2.10 m (n 3533); reference's constant velocity median 0.26 m, 90th 0.63 m (n 3108)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 53.7 tracks
+recall 74.4%  precision 35.9%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 74.5%
+velocity error: all median 0.14 m/s, 90th 0.40 m/s (n 8720)
+velocity error: moving (> 0.3 m/s) median 0.16 m/s, 90th 0.41 m/s (n 4152)
+where they are 1s later: brain's constant velocity median 0.25 m, 90th 0.60 m (n 8482)
+   the same, but standing still when faster than 1.5 m/s median 0.25 m, 90th 0.61 m (n 8482)
+   standing still median 0.35 m, 90th 0.89 m (n 8482); reference's constant velocity median 0.13 m, 90th 0.30 m (n 7310)
+where they are 2s later: brain's constant velocity median 0.45 m, 90th 1.11 m (n 5907)
+   the same, but standing still when faster than 1.5 m/s median 0.45 m, 90th 1.12 m (n 5907)
+   standing still median 0.51 m, 90th 1.72 m (n 5907); reference's constant velocity median 0.28 m, 90th 0.71 m (n 5148)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 43.6 tracks
+recall 71.5%  precision 35.7%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 74.0%
+velocity error: all median 0.15 m/s, 90th 0.45 m/s (n 10137)
+velocity error: moving (> 0.3 m/s) median 0.20 m/s, 90th 0.53 m/s (n 4399)
+where they are 1s later: brain's constant velocity median 0.26 m, 90th 0.67 m (n 9976)
+   the same, but standing still when faster than 1.5 m/s median 0.26 m, 90th 0.68 m (n 9976)
+   standing still median 0.32 m, 90th 1.02 m (n 9976); reference's constant velocity median 0.12 m, 90th 0.27 m (n 8730)
+where they are 2s later: brain's constant velocity median 0.45 m, 90th 1.16 m (n 7411)
+   the same, but standing still when faster than 1.5 m/s median 0.45 m, 90th 1.18 m (n 7411)
+   standing still median 0.45 m, 90th 1.94 m (n 7411); reference's constant velocity median 0.25 m, 90th 0.62 m (n 6547)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split --person-points 20'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 42.3 tracks
+recall 69.1%  precision 42.3%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 69.7%
+velocity error: all median 0.14 m/s, 90th 0.36 m/s (n 8101)
+velocity error: moving (> 0.3 m/s) median 0.16 m/s, 90th 0.40 m/s (n 4084)
+where they are 1s later: brain's constant velocity median 0.24 m, 90th 0.58 m (n 7857)
+   the same, but standing still when faster than 1.5 m/s median 0.24 m, 90th 0.59 m (n 7857)
+   standing still median 0.36 m, 90th 0.90 m (n 7857); reference's constant velocity median 0.14 m, 90th 0.30 m (n 6772)
+where they are 2s later: brain's constant velocity median 0.44 m, 90th 1.05 m (n 5434)
+   the same, but standing still when faster than 1.5 m/s median 0.44 m, 90th 1.06 m (n 5434)
+   standing still median 0.59 m, 90th 1.74 m (n 5434); reference's constant velocity median 0.29 m, 90th 0.72 m (n 4740)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split --person-points 20'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 34.5 tracks
+recall 67.3%  precision 42.5%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 70.5%
+velocity error: all median 0.15 m/s, 90th 0.43 m/s (n 9626)
+velocity error: moving (> 0.3 m/s) median 0.19 m/s, 90th 0.51 m/s (n 4293)
+where they are 1s later: brain's constant velocity median 0.26 m, 90th 0.66 m (n 9429)
+   the same, but standing still when faster than 1.5 m/s median 0.26 m, 90th 0.67 m (n 9429)
+   standing still median 0.33 m, 90th 1.02 m (n 9429); reference's constant velocity median 0.12 m, 90th 0.27 m (n 8296)
+where they are 2s later: brain's constant velocity median 0.44 m, 90th 1.14 m (n 7038)
+   the same, but standing still when faster than 1.5 m/s median 0.44 m, 90th 1.16 m (n 7038)
+   standing still median 0.46 m, 90th 1.95 m (n 7038); reference's constant velocity median 0.25 m, 90th 0.62 m (n 6255)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split --person-points 15'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 48.3 tracks
+recall 71.8%  precision 38.5%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 72.3%
+velocity error: all median 0.14 m/s, 90th 0.39 m/s (n 8400)
+velocity error: moving (> 0.3 m/s) median 0.16 m/s, 90th 0.41 m/s (n 4124)
+where they are 1s later: brain's constant velocity median 0.25 m, 90th 0.59 m (n 8176)
+   the same, but standing still when faster than 1.5 m/s median 0.25 m, 90th 0.60 m (n 8176)
+   standing still median 0.35 m, 90th 0.89 m (n 8176); reference's constant velocity median 0.14 m, 90th 0.30 m (n 7024)
+where they are 2s later: brain's constant velocity median 0.45 m, 90th 1.10 m (n 5697)
+   the same, but standing still when faster than 1.5 m/s median 0.45 m, 90th 1.11 m (n 5697)
+   standing still median 0.55 m, 90th 1.73 m (n 5697); reference's constant velocity median 0.29 m, 90th 0.72 m (n 4952)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split --person-points 15'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 38.6 tracks
+recall 69.9%  precision 39.4%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 72.6%
+velocity error: all median 0.15 m/s, 90th 0.43 m/s (n 9942)
+velocity error: moving (> 0.3 m/s) median 0.19 m/s, 90th 0.51 m/s (n 4376)
+where they are 1s later: brain's constant velocity median 0.26 m, 90th 0.65 m (n 9758)
+   the same, but standing still when faster than 1.5 m/s median 0.26 m, 90th 0.66 m (n 9758)
+   standing still median 0.32 m, 90th 1.02 m (n 9758); reference's constant velocity median 0.12 m, 90th 0.27 m (n 8570)
+where they are 2s later: brain's constant velocity median 0.44 m, 90th 1.13 m (n 7294)
+   the same, but standing still when faster than 1.5 m/s median 0.44 m, 90th 1.14 m (n 7294)
+   standing still median 0.45 m, 90th 1.95 m (n 7294); reference's constant velocity median 0.25 m, 90th 0.62 m (n 6471)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split --split-link 0.15 --person-points 15'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 40.0 tracks
+recall 65.2%  precision 42.2%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 66.2%
+velocity error: all median 0.14 m/s, 90th 0.38 m/s (n 7605)
+velocity error: moving (> 0.3 m/s) median 0.15 m/s, 90th 0.40 m/s (n 3678)
+where they are 1s later: brain's constant velocity median 0.25 m, 90th 0.60 m (n 7322)
+   the same, but standing still when faster than 1.5 m/s median 0.25 m, 90th 0.60 m (n 7322)
+   standing still median 0.36 m, 90th 0.89 m (n 7322); reference's constant velocity median 0.13 m, 90th 0.29 m (n 6308)
+where they are 2s later: brain's constant velocity median 0.45 m, 90th 1.08 m (n 5094)
+   the same, but standing still when faster than 1.5 m/s median 0.45 m, 90th 1.10 m (n 5094)
+   standing still median 0.55 m, 90th 1.71 m (n 5094); reference's constant velocity median 0.28 m, 90th 0.71 m (n 4430)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --split --split-link 0.15 --person-points 15'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 29.2 tracks
+recall 57.2%  precision 42.7%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 65.7%
+velocity error: all median 0.15 m/s, 90th 0.44 m/s (n 8058)
+velocity error: moving (> 0.3 m/s) median 0.19 m/s, 90th 0.50 m/s (n 3559)
+where they are 1s later: brain's constant velocity median 0.27 m, 90th 0.66 m (n 7900)
+   the same, but standing still when faster than 1.5 m/s median 0.27 m, 90th 0.68 m (n 7900)
+   standing still median 0.33 m, 90th 1.03 m (n 7900); reference's constant velocity median 0.12 m, 90th 0.26 m (n 6908)
+where they are 2s later: brain's constant velocity median 0.46 m, 90th 1.16 m (n 5805)
+   the same, but standing still when faster than 1.5 m/s median 0.46 m, 90th 1.17 m (n 5805)
+   standing still median 0.46 m, 90th 2.00 m (n 5805); reference's constant velocity median 0.25 m, 90th 0.62 m (n 5106)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --person-points 5'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 35.2 tracks
+recall 53.9%  precision 39.6%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 56.5%
+velocity error: all median 0.15 m/s, 90th 0.41 m/s (n 6162)
+velocity error: moving (> 0.3 m/s) median 0.17 m/s, 90th 0.45 m/s (n 2828)
+where they are 1s later: brain's constant velocity median 0.27 m, 90th 0.64 m (n 6003)
+   the same, but standing still when faster than 1.5 m/s median 0.27 m, 90th 0.65 m (n 6003)
+   standing still median 0.36 m, 90th 0.89 m (n 6003); reference's constant velocity median 0.13 m, 90th 0.29 m (n 5116)
+where they are 2s later: brain's constant velocity median 0.48 m, 90th 1.10 m (n 4105)
+   the same, but standing still when faster than 1.5 m/s median 0.48 m, 90th 1.12 m (n 4105)
+   standing still median 0.49 m, 90th 1.71 m (n 4105); reference's constant velocity median 0.28 m, 90th 0.71 m (n 3552)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --person-points 5'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 20.0 tracks
+recall 36.1%  precision 39.2%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 55.7%
+velocity error: all median 0.17 m/s, 90th 0.48 m/s (n 5030)
+velocity error: moving (> 0.3 m/s) median 0.20 m/s, 90th 0.52 m/s (n 2417)
+where they are 1s later: brain's constant velocity median 0.29 m, 90th 0.73 m (n 4971)
+   the same, but standing still when faster than 1.5 m/s median 0.29 m, 90th 0.74 m (n 4971)
+   standing still median 0.39 m, 90th 1.08 m (n 4971); reference's constant velocity median 0.12 m, 90th 0.26 m (n 4320)
+where they are 2s later: brain's constant velocity median 0.48 m, 90th 1.20 m (n 3644)
+   the same, but standing still when faster than 1.5 m/s median 0.48 m, 90th 1.20 m (n 3644)
+   standing still median 0.63 m, 90th 2.07 m (n 3644); reference's constant velocity median 0.26 m, 90th 0.62 m (n 3203)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --person-height 0.4'
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 671 frames at 10 Hz, 68 s, robot drove 44 m; static map 2454 cells of 0.1 m
+within 7 m, per frame: 25.9 reference people, 33.3 tracks
+recall 52.5%  precision 40.9%  (match within 0.5 m)
+seen by the scan at all: 41.3% of reference people; recall among them 55.9%
+velocity error: all median 0.15 m/s, 90th 0.43 m/s (n 6005)
+velocity error: moving (> 0.3 m/s) median 0.17 m/s, 90th 0.44 m/s (n 2881)
+where they are 1s later: brain's constant velocity median 0.27 m, 90th 0.66 m (n 5824)
+   the same, but standing still when faster than 1.5 m/s median 0.27 m, 90th 0.67 m (n 5824)
+   standing still median 0.36 m, 90th 0.90 m (n 5824); reference's constant velocity median 0.13 m, 90th 0.30 m (n 4980)
+where they are 2s later: brain's constant velocity median 0.49 m, 90th 1.19 m (n 4038)
+   the same, but standing still when faster than 1.5 m/s median 0.49 m, 90th 1.19 m (n 4038)
+   standing still median 0.51 m, 90th 1.72 m (n 4038); reference's constant velocity median 0.29 m, 90th 0.72 m (n 3496)
+
+## python3 scripts/crowdbot_perception.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --points --zband=-0.1,1.4 --brain-args '--gate 0.5 --accel 0.3 --confirm 3 --person-height 0.4'
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 876 frames at 10 Hz, 88 s, robot drove 53 m; static map 3258 cells of 0.1 m
+within 7 m, per frame: 21.8 reference people, 20.0 tracks
+recall 37.3%  precision 40.6%  (match within 0.5 m)
+seen by the scan at all: 19.2% of reference people; recall among them 56.6%
+velocity error: all median 0.16 m/s, 90th 0.47 m/s (n 5208)
+velocity error: moving (> 0.3 m/s) median 0.20 m/s, 90th 0.52 m/s (n 2429)
+where they are 1s later: brain's constant velocity median 0.29 m, 90th 0.72 m (n 5171)
+   the same, but standing still when faster than 1.5 m/s median 0.29 m, 90th 0.72 m (n 5171)
+   standing still median 0.37 m, 90th 1.07 m (n 5171); reference's constant velocity median 0.12 m, 90th 0.26 m (n 4505)
+where they are 2s later: brain's constant velocity median 0.46 m, 90th 1.20 m (n 3869)
+   the same, but standing still when faster than 1.5 m/s median 0.46 m, 90th 1.18 m (n 3869)
+   standing still median 0.52 m, 90th 2.06 m (n 3869); reference's constant velocity median 0.25 m, 90th 0.62 m (n 3414)
+
+## the plans, as crowdbot_plans.txt, with --split --person-points 20 (lidar-split-cv):
+within 0.5 m of a reference person within 1 s:
+  lidar-cv   plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  lidar-split-cv plan  19/360   5.3%  straight   3.1%  Qolo  0.8%  (plan against straight: 14 vs 6, p = 0.12)
+  ref-cv     plan  13/368   3.5%  straight   3.0%  Qolo  0.8%  (plan against straight: 9 vs 7, p = 0.8)
+  paired on 358 plans: only lidar-cv 5, only lidar-split-cv 3, p = 0.73
+  paired on 357 plans: only lidar-split-cv 7, only ref-cv 2, p = 0.18
+within 0.5 m of a reference person within 3 s:
+  lidar-cv   plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  lidar-split-cv plan  75/360  20.8%  straight  30.8%  Qolo  2.2%  (plan against straight: 12 vs 48, p = 3.2e-06)
+  ref-cv     plan  81/368  22.0%  straight  31.0%  Qolo  2.2%  (plan against straight: 20 vs 53, p = 0.00014)
+  paired on 358 plans: only lidar-cv 19, only lidar-split-cv 9, p = 0.087
+  paired on 357 plans: only lidar-split-cv 19, only ref-cv 21, p = 0.87
+lidar-cv: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 73 ms, 95th 926 ms, 11% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+lidar-split-cv: of 19 plans conflicting within 1 s, the brain tracked that person in 13
+  answer with a plan: median 82 ms, 95th 1052 ms, 15% over 0.4 s; 16 without a plan (no solution: expansion budget exhausted)
+ref-cv: of 13 plans conflicting within 1 s, the brain tracked that person in 5
+  answer with a plan: median 54 ms, 95th 668 ms, 11% over 0.4 s; 8 without a plan (no solution: expansion budget exhausted)

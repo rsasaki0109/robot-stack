@@ -416,7 +416,7 @@ pub(crate) fn episode_sensed(
             goal_tolerance_m: 0.4,
             robot_radius_m: ROBOT_RADIUS_M,
             limits: KinematicLimits {
-                max_speed_mps: 1.0,
+                max_speed_mps: env_f("THOR_SPEED", 1.0),
                 max_vertical_speed_mps: 0.0,
             },
             risk_threshold: 0.05,

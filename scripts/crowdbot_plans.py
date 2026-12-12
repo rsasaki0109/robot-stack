@@ -132,7 +132,15 @@ def run(args):
         along = np.minimum(np.arange(STEPS) * 0.1, dist)
         straight = pos[f] + np.outer(along, (goal - pos[f]) / max(dist, 1e-9))
         qolo = pos[[int(np.argmin(np.abs(ts - (t + 0.1 * k)))) for k in range(STEPS)]]
-        row = {"t": round(t, 2), "plan": len(plan), "error": reply.get("plan_error"), "ms": ms}
+        row = {
+            "t": round(t, 2),
+            "plan": len(plan),
+            "error": reply.get("plan_error"),
+            "ms": ms,
+            "plan_ms": round(reply.get("plan_ms", 0.0), 1),
+            "tracks": len(reply.get("tracks", [])),
+            "goal_m": round(float(np.hypot(*(goal - pos[f]))), 1),
+        }
         row["brain"], pid, _ = conflict(t, plan) if plan else (None, None, None)
         row["straight"] = conflict(t, straight)[0]
         row["qolo"] = conflict(t, qolo)[0]

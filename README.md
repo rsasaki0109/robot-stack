@@ -843,6 +843,58 @@ Both sequences, about 365 plans each:
   in the median, but 11 % of the plans take longer than the 0.4 s between
   them. That is why the brain falls behind in real time.
 
+**Finding more of the people** ([output](results/crowdbot_detect_split.txt)).
+The point detector joins points within 0.3 m of each other and drops a
+group wider than 1.2 m. In this crowd, people standing close make one such
+group, and all of them were dropped. With `--split`, such a group is joined
+again at half the distance, down to 0.075 m, and its parts are judged
+again. `--person-points 20` (10 by default) keeps out the small pieces
+this makes. With the crowd's tracker settings, on the real lidar:
+
+| detector | recall, 19-27-16 | precision | recall, 19-29-35 | precision |
+|---|---:|---:|---:|---:|
+| as before | 51.6 % | 42.3 % | 34.4 % | 42.2 % |
+| `--split` | 74.4 % | 35.9 % | 71.5 % | 35.7 % |
+| `--split --person-points 20` | **69.1 %** | **42.3 %** | **67.3 %** | **42.5 %** |
+| `--person-points 5` (no split) | 53.9 % | 39.6 % | 36.1 % | 39.2 % |
+| `--person-height 0.4` (0.6) | 52.5 % | 40.9 % | 37.3 % | 40.6 % |
+
+- **Recall rises by a third on one sequence and nearly doubles on the
+  other, at the same precision.** People 1 s later are where the tracks
+  put them to within 0.24-0.26 m (median) instead of 0.28-0.29 m.
+- **Plans improve by about as much as with the reference people.**
+  Within 3 s, 20.8 % of the plans came within 0.5 m of someone, against
+  24.9 % (9 against 19, p = 0.087). The brain now tracked the person in 13
+  of the 19 plans that came that close within 1 s, against 6 of 21.
+- **This costs planning time.** With more tracks, 16 plans ran out of
+  budget instead of 10, and 15 % took longer than 0.4 s instead of 11 %.
+  It is off by default.
+
+**Where the planning time goes** ([output](results/crowdbot_plan_time.txt)).
+Every answer over 0.4 s was more than 90 % planning, not perception
+(`nav_brain` now reports `plan_ms`). Planning time follows the number of
+tracks and the goal's distance only weakly (r = 0.25 each). Two ways to
+cut it did not work:
+- **Capping the search that rejects risk** (`--hard-expansions`, before
+  the least-risk search gets the full budget) gave the same plans in about
+  the same time. The slow plans are not that search running out.
+- **A smaller budget** brings the slowest plans under 0.4 s only at 10000
+  expansions, and then 91 of the 377 plans fail (10 at 60000).
+
+What is left is making each expansion cheaper, in the planner itself.
+
+**The brain's own sensing among people who react** (`crowdbot_crossing
+--tracked`, [output](results/crowdbot_crossing_tracked.txt)). The
+crossings below, on the stitched tracks, with people reacting as fitted, at
+0.5 m/s. `tracked` is the forecast planner on what a simulated 2D laser
+sees and its tracker follows, as on THÖR (`thor_crossing --tracked`): 26.1
+% of crossings collide, against 25.0 % for the same planner on the true
+positions (9 against 8, p = 1). Against the still people (38.0 %), 10
+against 21 (p = 0.071). It reached the goal in 98 % of the crossings,
+taking 24.5 s against 21.9 s. The laser is simulated: people are discs,
+and there is no clutter, so this measures the tracker and forecast in the
+loop, not the real lidar's detection.
+
 #### Planning in that crowd, with people who make room as these did
 
 The same markets as crossings (`examples/crowdbot_crossing.rs`): the
