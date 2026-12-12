@@ -1,0 +1,49 @@
+CrowdBot_v2 (Zenodo 10.5281/zenodo.17694140, CC BY 4.0), processed_1203_manual_defaced: the brain's plans on its lidar, offline, with its own tracks or the reference people
+
+For SEQ in defaced_2021-12-03-19-27-16_filtered_lidar_odom defaced_2021-12-03-19-29-35_filtered_lidar_odom:
+$ python3 scripts/crowdbot_plans.py run DATA SEQ lidar_st.jsonl -- --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 --max-person-speed 0.01
+$ python3 scripts/crowdbot_plans.py run DATA SEQ lidar_cv.jsonl -- --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3
+$ python3 scripts/crowdbot_plans.py run DATA SEQ ref_cv.jsonl --people ref -- --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3
+$ python3 scripts/crowdbot_plans.py run DATA SEQ ref_st.jsonl --people ref -- --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 --max-person-speed 0.01
+$ python3 scripts/crowdbot_plans.py run DATA SEQ lidar_cv_200k.jsonl -- --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 --expansions 200000
+
+$ python3 scripts/crowdbot_plans.py compare lidar-static=... lidar-cv=... ref-cv=... ref-static=...
+within 0.5 m of a reference person within 1 s:
+  lidar-static plan  24/362   6.6%  straight   3.0%  Qolo  0.8%  (plan against straight: 18 vs 5, p = 0.011)
+  lidar-cv   plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  ref-cv     plan  13/368   3.5%  straight   3.0%  Qolo  0.8%  (plan against straight: 9 vs 7, p = 0.8)
+  ref-static plan  17/366   4.6%  straight   3.0%  Qolo  0.8%  (plan against straight: 12 vs 6, p = 0.24)
+  paired on 358 plans: only lidar-static 4, only lidar-cv 4, p = 1
+  paired on 360 plans: only lidar-cv 8, only ref-cv 2, p = 0.11
+  paired on 360 plans: only ref-cv 1, only ref-static 3, p = 0.62
+within 0.5 m of a reference person within 3 s:
+  lidar-static plan  91/362  25.1%  straight  32.3%  Qolo  2.2%  (plan against straight: 17 vs 43, p = 0.0011)
+  lidar-cv   plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  ref-cv     plan  81/368  22.0%  straight  31.0%  Qolo  2.2%  (plan against straight: 20 vs 53, p = 0.00014)
+  ref-static plan  90/366  24.6%  straight  31.1%  Qolo  2.2%  (plan against straight: 17 vs 41, p = 0.0022)
+  paired on 358 plans: only lidar-static 10, only lidar-cv 11, p = 1
+  paired on 360 plans: only lidar-cv 27, only ref-cv 19, p = 0.3
+  paired on 360 plans: only ref-cv 10, only ref-static 19, p = 0.14
+lidar-static: of 24 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 93 ms, 95th 1010 ms, 19% over 0.4 s; 14 without a plan (no solution: expansion budget exhausted)
+lidar-cv: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 73 ms, 95th 926 ms, 11% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+ref-cv: of 13 plans conflicting within 1 s, the brain tracked that person in 5
+  answer with a plan: median 54 ms, 95th 668 ms, 11% over 0.4 s; 8 without a plan (no solution: expansion budget exhausted)
+ref-static: of 17 plans conflicting within 1 s, the brain tracked that person in 5
+  answer with a plan: median 64 ms, 95th 817 ms, 12% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+
+$ python3 scripts/crowdbot_plans.py compare lidar-cv=... lidar-cv-200k=...
+within 0.5 m of a reference person within 1 s:
+  lidar-cv   plan  21/366   5.7%  straight   3.0%  Qolo  0.8%  (plan against straight: 14 vs 4, p = 0.031)
+  lidar-cv-200k plan  24/376   6.4%  straight   2.9%  Qolo  0.8%  (plan against straight: 17 vs 4, p = 0.0072)
+  paired on 366 plans: only lidar-cv 0, only lidar-cv-200k 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  lidar-cv   plan  91/366  24.9%  straight  31.7%  Qolo  2.2%  (plan against straight: 18 vs 43, p = 0.0019)
+  lidar-cv-200k plan  95/376  25.3%  straight  31.6%  Qolo  2.1%  (plan against straight: 21 vs 45, p = 0.0043)
+  paired on 366 plans: only lidar-cv 0, only lidar-cv-200k 0, p = 1
+lidar-cv: of 21 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 73 ms, 95th 926 ms, 11% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+lidar-cv-200k: of 24 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 73 ms, 95th 945 ms, 11% over 0.4 s; 0 without a plan
+(the 10 plans 60000 expansions did not find: with 200000, 3 conflict within 1 s and 4 within 3 s; each took 1.2-1.9 s)

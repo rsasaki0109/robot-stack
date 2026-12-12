@@ -787,9 +787,10 @@ sequences (362 plans):
   Over 3 s, paired on the same plans, only the plan conflicted in 16 and
   only the line in 43 (p = 0.0006).
 - **The forecast does not help yet.** Against people standing still: 8
-  against 14 (p = 0.29). The tracker finds about 40 % of the people.
+  against 14 (p = 0.29). The tracker finds about 40 % of the people; see
+  below for whether that is why.
 - **In the first second the plan is no better than the line** (12 against
-  6, p = 0.24). Why has not been measured.
+  6, p = 0.24); see below.
 - **People made room for Qolo, not for the plan.** As in the crossings
   replayed as recorded, a plan off Qolo's path meets people who never saw
   it. Qolo's 1.9 % is the floor of that.
@@ -803,6 +804,44 @@ sequences (362 plans):
   or goal to the nearest open cell within 1 m, which left 10 empty plans,
   all of them out of search budget. Its reply now says why a plan failed
   (`plan_error`), and `brain_node.py` logs it.
+
+**Perception or forecast?** (`scripts/crowdbot_plans.py`,
+[output](results/crowdbot_plans.txt)). The same scoring offline, without
+ROS, where the brain can plan around the reference people (`"people"` in
+its frame, velocity over their last 0.5 s) instead of its own tracks.
+Both sequences, about 365 plans each:
+
+| the brain plans around | forecast | within 1 s | within 3 s |
+|---|---|---:|---:|
+| its own tracks | standing still | 6.6 % | 25.1 % |
+| its own tracks | constant velocity | 5.7 % | 24.9 % |
+| the reference people | constant velocity | **3.5 %** | **22.0 %** |
+| the reference people | standing still | 4.6 % | 24.6 % |
+| (a straight line to the goal) | | 3.0 % | 31-32 % |
+| (Qolo, as driven) | | 0.8 % | 2.2 % |
+
+- **Neither better perception nor the forecast makes a significant
+  difference here.** Even around the reference people, the forecast beats people
+  standing still only 10 against 19 (p = 0.14). The reference people
+  instead of the brain's own tracks: 19 against 27 (p = 0.30). Every
+  planner beats the straight line over 3 s (p < 0.003), and none comes
+  near Qolo.
+- **The first second is mostly people the brain did not see.** Of the 21
+  plans that came within 0.5 m of someone within 1 s, the brain was
+  tracking that person in 6. Around the reference people, the plan is
+  as good as the line in the first second (9 against 7). Around its own
+  tracks it is worse (14 against 4, p = 0.03). The tracks alone, own
+  against reference, differ 8 against 2 (p = 0.11).
+- **The rest is the replay itself.** People made room for Qolo, and a
+  plan off its path meets people who never saw it
+  (Qolo's 2.2 % against 22 % for the best plan). A replay cannot say more;
+  people who react, as in the crossings below, can.
+- **A bigger search budget gives plans no safer.** `nav_brain
+  --expansions 200000` (60000 by default) finds the 10 plans that ran out
+  of budget. Each takes 1.2-1.9 s, and 3 of them come within 0.5 m of
+  someone within 1 s; all other plans are the same. Planning takes 73 ms
+  in the median, but 11 % of the plans take longer than the 0.4 s between
+  them. That is why the brain falls behind in real time.
 
 #### Planning in that crowd, with people who make room as these did
 

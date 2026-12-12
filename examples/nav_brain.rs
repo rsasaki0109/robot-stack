@@ -15,7 +15,9 @@
 //!     map frame, how fast it goes, and its laser in its own frame; or,
 //!     for a 3D lidar, `"points": [[x, y, z]]` in place of the laser
 //!     fields: the cloud's points in a height band, in the robot's frame
-//!     (see `detect_points`; z may be left out).
+//!     (see `detect_points`; z may be left out). `"people": [[x, y, vx,
+//!     vy]]` (map frame) plans around these people instead of the
+//!     brain's own tracks, e.g. a dataset's reference tracks.
 //! - **Brain:** the scan is resampled to 360 beams in the map frame;
 //!   beams that end 0.2 m short of the map's walls are people, clustered
 //!   and tracked (`support/sense.rs`, `robot-perception`'s
@@ -37,7 +39,8 @@
 //!   `scripts/crowdbot_perception.py`), and the tracker's `--gate M` (off:
 //!   a track and a detection farther apart are never paired), `--accel A`
 //!   (1: how fast people's velocity may change, m²/s³) and `--confirm N`
-//!   (2 detections make a track). On real lidar in a crowd `--gate 0.5
+//!   (2 detections make a track), and the planner's `--expansions N`
+//!   (60000: cells it may expand before it gives up). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -57,6 +60,7 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
+use robot_stack::foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
 use robot_stack::navigation::{
     BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
 };
@@ -187,6 +191,7 @@ struct Options {
     gate: f64,
     accel: f64,
     confirm: u32,
+    expansions: usize,
 }
 
 impl Options {
@@ -220,6 +225,7 @@ impl Options {
             gate: flag("--gate", 0.0),
             accel: flag("--accel", 1.0),
             confirm: flag("--confirm", 2.0) as u32,
+            expansions: flag("--expansions", 60_000.0) as usize,
         }
     }
 }
@@ -283,6 +289,60 @@ fn capped(tracks: &[Track3DSnapshot], max: f64) -> Vec<Track3DSnapshot> {
             s
         })
         .collect()
+}
+
+/// The forecast of people given with the frame (`"people": [[x, y, vx,
+/// vy]]`, e.g. a dataset's reference tracks) instead of the brain's own:
+/// each at constant velocity (standing still when faster than `max`, if
+/// set), as `forecast_from_tracks` does with a track 0.1 m sure.
+fn given_forecast(
+    people: &serde_json::Value,
+    t: f64,
+    horizon_s: f64,
+    max: f64,
+    config: &TrackForecastConfig,
+) -> ForecastSet {
+    let steps = (horizon_s / config.dt_s).ceil() as usize;
+    let agents = people
+        .as_array()
+        .expect("people")
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let n = |k: usize| p[k].as_f64().expect("person number");
+            let start = DVec3::new(n(0), n(1), 0.0);
+            let mut v = DVec3::new(n(2), n(3), 0.0);
+            if max > 0.0 && v.length() > max {
+                v = DVec3::ZERO;
+            }
+            let states = (0..=steps)
+                .map(|k| {
+                    let tau = (k as f64 * config.dt_s).min(horizon_s);
+                    TimedState {
+                        t_s: t + tau,
+                        position_m: start + v * tau,
+                        velocity_mps: v,
+                    }
+                })
+                .collect();
+            AgentForecast {
+                agent_id: i as u64,
+                radius_m: config.radius_m,
+                half_height_m: 0.0,
+                sigma0_m: 0.1,
+                sigma_growth_mps: config.sigma_growth_mps,
+                modes: vec![TrajectoryMode {
+                    probability: 1.0,
+                    states,
+                }],
+            }
+        })
+        .collect();
+    ForecastSet {
+        created_at_s: t,
+        horizon_s,
+        agents,
+    }
 }
 
 /// People among a cloud's points seen from above (`points`, the robot's
@@ -376,6 +436,7 @@ fn main() {
         gate,
         accel,
         confirm,
+        expansions,
     } = Options::parse(&args);
     let laser = Laser {
         beams: BEAMS,
@@ -392,7 +453,7 @@ fn main() {
     let mut senses = Senses::with_tracker(laser, tracker);
     let planner = SpaceTimeAstar {
         max_duration_s: 30.0,
-        max_expansions: 60_000,
+        max_expansions: expansions,
         fallback_risk_weight_s: 50.0,
         response_s: response,
         body_limits,
@@ -452,12 +513,15 @@ fn main() {
         if let (true, Some(g)) = (v["plan"].as_bool().unwrap_or(false), goal) {
             let problem = NavProblem {
                 map: Arc::clone(&map.grid),
-                forecast: Arc::new(forecast_from_tracks(
-                    &capped(&senses.snapshots, max_person_speed),
-                    t,
-                    6.0,
-                    &config,
-                )),
+                forecast: Arc::new(match v.get("people") {
+                    Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
+                    None => forecast_from_tracks(
+                        &capped(&senses.snapshots, max_person_speed),
+                        t,
+                        6.0,
+                        &config,
+                    ),
+                }),
                 start_m: map
                     .free_near(o, radius, SNAP_M)
                     .unwrap_or(DVec3::new(o.x, o.y, map.z)),
