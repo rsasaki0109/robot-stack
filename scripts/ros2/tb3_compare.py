@@ -120,11 +120,22 @@ def drive(mode, out, people=False, corners=False):
     def on_people(msg):
         if dump is not None:
             dump.write(json.dumps({"t": round(sim_now(), 2), "robot": where_yaw(), "truth": truth["people"],
+                                   "cmd": cmd["in"], "out": cmd["out"],
                                    "tracks": [(round(p.position.x, 2), round(p.position.y, 2)) for p in msg.poses]}) + "\n")
         people["frames"] += 1
         people["seen"] += [(round(p.position.x, 1), round(p.position.y, 1)) for p in msg.poses]
 
     nav.create_subscription(PoseArray, "/people", on_people, 10)
+    # What the navigator asked for and what reached the base (they differ
+    # when a collision monitor sits between them): (vx, wz).
+    cmd = {"in": None, "out": None}
+    from geometry_msgs.msg import Twist
+
+    def on_cmd(key):
+        return lambda m: cmd.__setitem__(key, (round(m.linear.x, 3), round(m.angular.z, 3)))
+
+    nav.create_subscription(Twist, "/cmd_vel_smoothed", on_cmd("in"), 10)
+    nav.create_subscription(Twist, "/cmd_vel", on_cmd("out"), 10)
     truth = {"people": []}  # where tb3_people.py's people are, if it runs
     nav.create_subscription(
         PoseArray, "/people_truth", lambda m: truth.__setitem__("people", [(q.position.x, q.position.y) for q in m.poses]), 10
