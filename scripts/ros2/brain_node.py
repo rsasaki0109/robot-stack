@@ -455,8 +455,10 @@ class Brain(LifecycleNode):
         the map's walls (a shove the odometry did not feel, or wheels
         turning a robot someone holds still), the pose within 0.4 m and 46
         degrees that fits best, if 75 % or more of the scan fits it, goes
-        to AMCL as `/initialpose`. Checked 4 times a second: held by
-        someone, the pose was seen to turn 25-85 degrees a second."""
+        to AMCL as `/initialpose`; failing that, the best pose within 1 m
+        at any heading, if 80 % fits it. Checked 4 times a second: held by
+        someone, the pose was seen to turn 25-85 degrees a second, and to
+        end up 180 degrees out."""
         if not self.relocalising.acquire(blocking=False):
             return
         try:
@@ -495,7 +497,12 @@ class Brain(LifecycleNode):
         before = self.relocaliser.fit(pts, pose)
         found, fit = self.relocaliser.search(pts, pose, 0.4, 0.8)
         if fit < 0.75:
-            return
+            # Held while its wheels spun, the odometry's heading can have
+            # turned right round: look everywhere within a metre, and ask
+            # more of the fit (the map repeats itself further out).
+            found, fit = self.relocaliser.search_wide(pts, pose)
+            if fit < 0.8:
+                return
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = self.map_frame
         msg.header.stamp = scan.header.stamp

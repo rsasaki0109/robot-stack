@@ -79,6 +79,32 @@ class Relocaliser:
                     best = (float(cost[k]), (cx + shifts[k, 0], cy + shifts[k, 1], float(yaw)))
         return best[1], self.fit(points, best[1])
 
+    def search_wide(self, points, pose, window_m=1.0, keep=4):
+        """`search` for when the heading may be anywhere (wheels spinning
+        while someone holds the robot turn the odometry's heading round):
+        every heading at 5 deg, positions within `window_m` at 0.1 m, on a
+        sixth of the points; the best `keep` then refined by `search`."""
+        sub = points[:: max(1, len(points) // 60)]
+        offs = np.arange(-window_m, window_m + 1e-9, 0.1)
+        dx, dy = np.meshgrid(offs, offs, indexing="ij")
+        shifts = np.stack([dx.ravel(), dy.ravel()], 1)
+        scored = []
+        for yaw in np.arange(0.0, 2 * math.pi, math.radians(5.0)):
+            base = self.to_map(sub, (pose[0], pose[1], yaw))
+            cost = np.minimum(
+                self.distances((base[None, :, :] + shifts[:, None, :]).reshape(-1, 2)).reshape(len(shifts), -1),
+                2 * self.tol,
+            ).mean(1)
+            for k in np.argsort(cost)[:keep]:
+                scored.append((float(cost[k]), (pose[0] + shifts[k, 0], pose[1] + shifts[k, 1], float(yaw))))
+        scored.sort(key=lambda c: c[0])
+        best = (tuple(pose), 0.0)
+        for _, start in scored[:keep]:
+            found, fit = self.search(points, start, 0.1, 0.1)
+            if fit > best[1]:
+                best = (found, fit)
+        return best
+
 
 def scan_points(ranges, angle_min, angle_increment, laser_xy=(0.0, 0.0), max_points=180, range_max=3.5,
                 laser_yaw=0.0):
