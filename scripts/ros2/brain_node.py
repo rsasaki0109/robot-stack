@@ -51,7 +51,8 @@ it to AMCL as `/initialpose`; `relocalise.py`),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
-for where the plan will be this much later), `map_frame` (map), `base_frame` (base_link),
+for where the plan will be this much later), `map_frame` (map), `base_frame`
+(base_link), `odom_frame` (odom),
 `points` (false: use /scan), `cloud` (utlidar/cloud), `cloud_min_z` /
 `cloud_max_z` (-0.2 / 1.4), `cloud_cell` (0.05), `autostart` (true:
 configure and activate itself), `yaw_goal_tolerance` (0.25 rad; at the goal
@@ -116,6 +117,22 @@ def duration(s):
     return d
 
 
+def pose2d(tf):
+    """A TransformStamped as (x, y, yaw)."""
+    t = tf.transform.translation
+    return t.x, t.y, yaw_of(tf.transform.rotation)
+
+
+def carried(pose, then, now):
+    """`pose` moved on as the robot moved from `then` to `now` (both in
+    another frame, as the odometry sees it)."""
+    c, s = math.cos(then[2]), math.sin(then[2])
+    dx, dy = now[0] - then[0], now[1] - then[1]
+    lx, ly = c * dx + s * dy, -s * dx + c * dy  # the move in the robot's own frame
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    return pose[0] + c * lx - s * ly, pose[1] + s * lx + c * ly, wrap(pose[2] + now[2] - then[2])
+
+
 def yaw_of(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
@@ -154,6 +171,7 @@ class Brain(LifecycleNode):
         self.lookahead_s = p("lookahead_s", 0.5).value
         self.map_frame = p("map_frame", "map").value
         self.base_frame = p("base_frame", "base_link").value
+        self.odom_frame = p("odom_frame", "odom").value
         cloud = p("cloud", "utlidar/cloud").value
         self.cloud_topic = cloud if p("points", False).value else ""
         self.cloud_z = (p("cloud_min_z", -0.2).value, p("cloud_max_z", 1.4).value)
@@ -453,12 +471,12 @@ class Brain(LifecycleNode):
     def check_localisation(self):
         """With `relocalise`: when under 70 % of the scan is within 8 cm of
         the map's walls (a shove the odometry did not feel, or wheels
-        turning a robot someone holds still), the pose within 0.4 m and 46
-        degrees that fits best, if 75 % or more of the scan fits it, goes
-        to AMCL as `/initialpose`; failing that, the best pose within 1 m
-        at any heading, if 80 % fits it. Checked 4 times a second: held by
-        someone, the pose was seen to turn 25-85 degrees a second, and to
-        end up 180 degrees out."""
+        turning a robot someone holds still), the pose within 1 m, at any
+        heading, that fits best, if 75 % or more of the scan fits it, goes
+        to AMCL as `/initialpose`, carried on by the odometry over the time
+        the search took. Checked 4 times a second: held by someone, the
+        pose was seen to turn 25-85 degrees a second, and to end up 180
+        degrees out."""
         if not self.relocalising.acquire(blocking=False):
             return
         try:
@@ -495,17 +513,23 @@ class Brain(LifecycleNode):
         if len(pts) < 30 or self.relocaliser.fit(pts, pose) >= 0.7:
             return
         before = self.relocaliser.fit(pts, pose)
-        found, fit = self.relocaliser.search(pts, pose, 0.4, 0.8)
+        # Held while its wheels spun, the odometry's heading can have
+        # turned right round: look at every heading within a metre.
+        found, fit = self.relocaliser.search_wide(pts, pose)
         if fit < 0.75:
-            # Held while its wheels spun, the odometry's heading can have
-            # turned right round: look everywhere within a metre, and ask
-            # more of the fit (the map repeats itself further out).
-            found, fit = self.relocaliser.search_wide(pts, pose)
-            if fit < 0.8:
-                return
+            return
+        # The search takes a while (seconds while the brain plans): carry
+        # the pose found for the scan's time on by what the odometry has
+        # moved since, and hand AMCL that, as of the odometry's latest.
+        try:
+            then = self.tf.lookup_transform(self.odom_frame, self.base_frame, Time.from_msg(scan.header.stamp))
+            latest = self.tf.lookup_transform(self.odom_frame, self.base_frame, Time())
+        except Exception:  # noqa: BLE001 (the scan's time has left the buffer)
+            return
+        found = carried(found, pose2d(then), pose2d(latest))
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = self.map_frame
-        msg.header.stamp = scan.header.stamp
+        msg.header.stamp = latest.header.stamp
         msg.pose.pose.position.x, msg.pose.pose.position.y = float(found[0]), float(found[1])
         msg.pose.pose.orientation.z = math.sin(found[2] / 2)
         msg.pose.pose.orientation.w = math.cos(found[2] / 2)
