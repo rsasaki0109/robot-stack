@@ -60,3 +60,13 @@ changes: lookups past the last state without a search, evenly spaced states by t
 both sequences, 60000 expansions: every frame's output identical (plans, errors, scores, tracks) on 163 + 214 frames
   old: planner median 52 ms, 95th 522, max 1191, over 400 ms 8%, total 49.0 s over 367 plans
   new: planner median 40 ms, 95th 394, max 988, over 400 ms 5%, total 39.3 s over 367 plans  (1.25x)
+
+## what else the lookups allow without changing a plan (robot_foresight 0be79eb, robot_navigation 2e3ed7e)
+per-mode z = (reach - d) / sigma over ~350 million lookups on 19-29-35: below -10 12.5%, -10..-8 9.8%, -8..-6 14.7%, -6..-4 22.6%, -4..-2 28.4%, -2..0 12.1%, above 0 0.1%
+normal_cdf is exactly 0 from about -8.375: the skip now starts at -8.4 (was -10); the rest add a little risk each, so skipping them would change plans
+a cache of lookups by (position, time): 19% of the least-risk search's lookups repeat, the cache cut instructions 11% but not wall time (its table runs to millions of entries); not kept
+the closed set's hash took its keys a byte at a time (arrays reach Hasher::write as bytes); now a word at a time
+both sequences, one after the other, every frame's output identical on 377 frames:
+  original:        planner median 52 ms, 95th 516, max 1252, over 400 ms 8%, total 49.9 s over 367 plans
+  previous change: planner median 41 ms, 95th 417, max 1024, over 400 ms 6%, total 41.0 s
+  this change:     planner median 38 ms, 95th 380, max 1034, over 400 ms 5%, total 38.9 s  (1.28x the original)

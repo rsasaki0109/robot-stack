@@ -887,8 +887,12 @@ person is (by a binary search, though most lookups fall after the
 forecast's last state) and the error function, plus 10 % hashing the
 search's visited set. Answering those without a search, skipping the
 error function where it is exactly 0, and a cheaper hash give the same
-output on every frame, with 1.25 times less planner time: median 52 → 40
-ms, 95th percentile 522 → 394 ms, 8 → 5 % of plans over 0.4 s.
+output on every frame, with 1.28 times less planner time: median 52 → 38
+ms, 95th percentile 516 → 380 ms, 8 → 5 % of plans over 0.4 s. That is
+about as far as identical plans go: most people a lookup weighs are
+between 2 and 8 standard deviations away, each adding a little risk, and
+a cache of repeated lookups (a fifth of them) saved instructions but not
+time.
 
 **The brain's own sensing among people who react** (`crowdbot_crossing
 --tracked`, [output](results/crowdbot_crossing_tracked.txt)). The
