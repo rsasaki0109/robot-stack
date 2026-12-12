@@ -236,6 +236,16 @@ def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corne
         if brain_args:
             cmd.append(f"brain_args:={brain_args}")
         cmd += launch_args or []
+    # A run left over from before (a killed run, say) would share the
+    # simulation: its people and Gazebo would move this run's too.
+    left = subprocess.run(["pgrep", "-f", "tb3_people.py|gz sim -r -s|tb3_compare.py _drive"],
+                          capture_output=True, text=True).stdout.split()
+    if left:
+        print(f"processes of an earlier run are still running ({' '.join(left)}): stop them first", flush=True)
+        return 2
+    # A SIGTERM (`timeout`, say) stops this run as Ctrl-C does, so that its
+    # processes are stopped below rather than left running.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     # Gazebo's bridge dies at start now and then (and then nothing moves):
     # a run with no goal done in its first 4 minutes starts over, up to 3 times.
     for attempt in range(3):
