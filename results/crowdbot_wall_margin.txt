@@ -1,0 +1,45 @@
+# CrowdBot 1203, the standard flags, with and without --wall-margin 0.15 (the same binary).
+
+## seq a: plans
+within 0.5 m of a reference person within 1 s:
+  none       plan  16/152  10.5%  straight   3.3%  Qolo  2.0%  (plan against straight: 12 vs 1, p = 0.0034)
+  margin     plan  16/153  10.5%  straight   3.3%  Qolo  2.0%  (plan against straight: 12 vs 1, p = 0.0034)
+  paired on 152 plans: only none 0, only margin 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  none       plan  52/152  34.2%  straight  40.1%  Qolo  5.3%  (plan against straight: 15 vs 24, p = 0.2)
+  margin     plan  52/153  34.0%  straight  39.9%  Qolo  5.2%  (plan against straight: 15 vs 24, p = 0.2)
+  paired on 152 plans: only none 0, only margin 0, p = 1
+none: of 16 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 101 ms, 95th 938 ms, 18% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+margin: of 16 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 86 ms, 95th 958 ms, 21% over 0.4 s; 9 without a plan (no solution: expansion budget exhausted)
+
+## seq b: plans
+within 0.5 m of a reference person within 1 s:
+  none       plan   5/214   2.3%  straight   2.8%  Qolo  0.0%  (plan against straight: 2 vs 3, p = 1)
+  margin     plan   4/214   1.9%  straight   2.8%  Qolo  0.0%  (plan against straight: 1 vs 3, p = 0.62)
+  paired on 214 plans: only none 1, only margin 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  none       plan  39/214  18.2%  straight  25.7%  Qolo  0.0%  (plan against straight: 3 vs 19, p = 0.00086)
+  margin     plan  38/214  17.8%  straight  25.7%  Qolo  0.0%  (plan against straight: 3 vs 20, p = 0.00049)
+  paired on 214 plans: only none 3, only margin 2, p = 1
+none: of 5 plans conflicting within 1 s, the brain tracked that person in 0
+  answer with a plan: median 46 ms, 95th 275 ms, 0% over 0.4 s; 0 without a plan
+margin: of 4 plans conflicting within 1 s, the brain tracked that person in 0
+  answer with a plan: median 46 ms, 95th 276 ms, 1% over 0.4 s; 0 without a plan
+
+## perception (scripts/crowdbot_perception.py)
+== a []
+recall 37.8%  precision 28.1%  (match within 0.5 m)
+seen by the scan at all: 42.4% of reference people; recall among them 64.1%
+== a [--wall-margin 0.15]
+recall 35.6%  precision 28.4%  (match within 0.5 m)
+seen by the scan at all: 42.4% of reference people; recall among them 61.5%
+== b []
+recall 17.5%  precision 20.7%  (match within 0.5 m)
+seen by the scan at all: 19.5% of reference people; recall among them 67.3%
+== b [--wall-margin 0.15]
+recall 16.4%  precision 23.4%  (match within 0.5 m)
+seen by the scan at all: 19.5% of reference people; recall among them 64.6%
+
+[exited with code 0]

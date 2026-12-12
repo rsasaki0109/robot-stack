@@ -22,7 +22,7 @@ is on home ground.
 
     python3.12 scripts/ros2/tb3_compare.py nav2 OUT.jsonl
     python3.12 scripts/ros2/tb3_compare.py brain OUT.jsonl --brain target/release/examples/nav_brain \\
-        [--brain-args "--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3"]
+        [--brain-args "--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"]
     python3.12 scripts/ros2/tb3_compare.py report nav2=A.jsonl brain=B.jsonl
 """
 
@@ -46,6 +46,7 @@ def drive(mode, out):
     from geometry_msgs.msg import PoseStamped
     from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
     from rclpy.time import Time
+    from geometry_msgs.msg import PoseArray
     from sensor_msgs.msg import LaserScan
 
     rclpy.init()
@@ -60,6 +61,13 @@ def drive(mode, out):
             near["m"] = min(near["m"], min(r))
 
     nav.create_subscription(LaserScan, "/scan", on_scan, 10)
+    people = {"frames": 0, "seen": []}  # the brain's tracks (none in this world)
+
+    def on_people(msg):
+        people["frames"] += 1
+        people["seen"] += [(round(p.position.x, 1), round(p.position.y, 1)) for p in msg.poses]
+
+    nav.create_subscription(PoseArray, "/people", on_people, 10)
 
     def pose(x, y, yaw):
         p = PoseStamped()
@@ -87,6 +95,7 @@ def drive(mode, out):
     rows = []
     for gx, gy, gyaw in GOALS:
         near["m"] = math.inf
+        people["frames"], people["seen"] = 0, []
         t_start, last, length = sim_now(), where(), 0.0
         nav.goToPose(pose(gx, gy, gyaw))
         w0 = time.time()
@@ -106,6 +115,13 @@ def drive(mode, out):
             "off_m": round(math.hypot(p[0] - gx, p[1] - gy), 3), "nearest_m": round(near["m"], 3),
             "wall_s": round(time.time() - w0, 1),
         }
+        if mode != "nav2":
+            # Where the brain saw "people" (there are none): the 5 commonest 0.1 m cells.
+            counts = {}
+            for c in people["seen"]:
+                counts[c] = counts.get(c, 0) + 1
+            row["tracks_a_frame"] = round(len(people["seen"]) / max(people["frames"], 1), 2)
+            row["track_cells"] = sorted(counts.items(), key=lambda kv: -kv[1])[:5]
         rows.append(row)
         print(json.dumps(row), flush=True)
         with open(out, "a") as f:
@@ -121,33 +137,48 @@ def run(mode, out, brain, brain_args=None):
         cmd = ROS2 + ["launch", os.path.join(HERE, "tb3_brain.launch.py"), f"brain:={brain}"]
         if brain_args:
             cmd.append(f"brain_args:={brain_args}")
-    log = open(out + ".log", "w")
-    sim = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    try:
+    # Gazebo's bridge dies at start now and then (and then nothing moves):
+    # a run with no goal done in its first 4 minutes starts over, up to 3 times.
+    for attempt in range(3):
+        log = open(out + ".log", "w")
+        sim = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         open(out, "w").close()
-        child = subprocess.run([sys.executable, __file__, "_drive", mode, out], timeout=1800)
-        return child.returncode
-    finally:
-        os.killpg(sim.pid, signal.SIGINT)
+        child = subprocess.Popen([sys.executable, __file__, "_drive", mode, out], start_new_session=True)
+        t0 = time.time()
         try:
-            sim.wait(20)
-        except subprocess.TimeoutExpired:
-            os.killpg(sim.pid, signal.SIGKILL)
-            sim.wait()
-        # Gazebo outlives a launch's SIGINT at times: anything left of this run.
-        subprocess.run(["pkill", "-f", "gz sim -r -s /tmp/nav2_"], check=False)
+            while child.poll() is None:
+                time.sleep(2.0)
+                if (time.time() - t0 > 240.0 and os.path.getsize(out) == 0) or time.time() - t0 > 1800.0:
+                    break
+            if child.poll() is not None:
+                return child.returncode
+            print(f"no goal done in time (attempt {attempt + 1}): starting over", flush=True)
+        finally:
+            for proc in (child, sim):
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGINT)
+                    try:
+                        proc.wait(20)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.wait()
+            # Gazebo outlives a launch's SIGINT at times: anything left of this run.
+            subprocess.run(["pkill", "-f", "gz sim -r -s /tmp/nav2_"], check=False)
+    return 1
 
 
 def report(specs):
-    print(f"{'':12}{'goal':>16}  {'result':>9}  {'time s':>7}  {'path m':>7}  {'off m':>6}  {'nearest m':>9}")
+    print(f"{'':16}{'goal':>16}  {'result':>9}  {'time s':>7}  {'path m':>7}  {'off m':>6}  {'nearest m':>9}")
     for spec in specs:
         name, path = spec.split("=", 1)
         rows = [json.loads(line) for line in open(path) if line.strip()]
         for r in rows:
             g = f"({r['goal'][0]:+.2f},{r['goal'][1]:+.2f})"
-            print(f"{name:12}{g:>16}  {r['result']:>9}  {r['time_s']:7.1f}  {r['length_m']:7.2f}  {r['off_m']:6.2f}  {r['nearest_m']:9.2f}")
+            print(f"{name:16}{g:>16}  {r['result']:>9}  {r['time_s']:7.1f}  {r['length_m']:7.2f}  {r['off_m']:6.2f}  {r['nearest_m']:9.2f}")
         ok = [r for r in rows if r["result"] == "SUCCEEDED"]
-        print(f"{name:12}{'total':>16}  {len(ok)}/{len(rows):<7}  {sum(r['time_s'] for r in rows):7.1f}"
+        if not rows:
+            continue
+        print(f"{name:16}{'total':>16}  {len(ok)}/{len(rows):<7}  {sum(r['time_s'] for r in rows):7.1f}"
               f"  {sum(r['length_m'] for r in rows):7.2f}  {'':6}  {min(r['nearest_m'] for r in rows):9.2f}")
 
 

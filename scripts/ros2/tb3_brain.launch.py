@@ -8,7 +8,7 @@ Nav2's planner, controller, behaviours and BT navigator the brain serves
 localization brings up map_server and AMCL as there.
 
     ros2 launch scripts/ros2/tb3_brain.launch.py \\
-        brain:=target/release/examples/nav_brain brain_args:="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3"
+        brain:=target/release/examples/nav_brain brain_args:="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"
 """
 
 import os
@@ -35,7 +35,7 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
-            DeclareLaunchArgument("brain_args", default_value="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3"),
+            DeclareLaunchArgument("brain_args", default_value="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"),
             DeclareLaunchArgument("max_speed", default_value="0.5"),
             DeclareLaunchArgument("max_turn", default_value="1.9"),
             ExecuteProcess(cmd=["xacro", "-o", world_sdf, "headless:=True", os.path.join(sim, "worlds", "tb3_sandbox.sdf.xacro")]),

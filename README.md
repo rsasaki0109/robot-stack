@@ -614,15 +614,26 @@ simulation and localization, the brain in Nav2's navigation's place).
 | TB3 sandbox, 5 goals | reached | time | path | nearest laser return |
 |---|---:|---:|---:|---:|
 | Nav2 (MPPI, defaults, 0.5 m/s) | 5/5 | 70.1 s | 18.1 m | 0.33 m |
-| this brain (0.5 m/s) | 5/5 | 70.9 s | 22.7 m | 0.20 m |
+| this brain (0.5 m/s) | 5/5 | **54.6 s** | 18.0 m | 0.23 m |
 
-There are no people in this world: here Nav2 is on home ground, and it
-does better. Its paths are shorter and it stays further from things; the
-brain plans with the robot's radius and no inflation, and takes the round
-pillars for people now and then (1.3 tracks a frame in an empty world),
-going round where they "might walk". With the tracker's defaults instead
-of the CrowdBot settings it took them for people more often (2-3.5 a
-frame): 86.7 s, 22.6 m, 0.16 m.
+There are no people in this world: here Nav2 is on home ground. The brain
+gets there sooner on paths as short, but passes closer to things: it
+plans with the robot's radius and no inflation. It first took the round
+pillars' edges for people (2-3.5 tracks a frame in an empty world with
+the tracker's defaults, 1.3 with the CrowdBot settings), and went round
+where they "might walk": 70.9 s and 22.7 m. Those tracks sat on the
+map's walls (within 0.04-0.11 m of them): returns from the pillars and
+walls landing short of where the map has them, most likely from the
+localisation or the scan's timing being a little off (not checked
+further). With `--wall-margin 0.15`
+(`tb3_brain.launch.py`'s default) a return within 0.15 m of a map wall is
+the wall, and no track centred that near one is a person (a person's
+centre is a body's half-width from any wall): 0.3 tracks a frame.
+It is off by default: on CrowdBot's markets
+([output](results/crowdbot_wall_margin.txt)), where the map is made from
+the recording and has people who stood still in it, it lost 1-2 points of
+recall (37.8 to 35.6 %, 17.5 to 16.4 %) for 0.3-2.7 points of precision,
+with the same conflicts.
 
 
 not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):

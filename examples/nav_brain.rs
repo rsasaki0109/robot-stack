@@ -57,7 +57,10 @@
 //!   that rejects risk, before the least-risk one) and `--plan-budget-ms
 //!   MS` (off: the longest a plan may take; out of time or expansions it
 //!   answers with the plan as far as it got toward the goal, with
-//!   `"plan_partial": true`, instead of none). On real lidar in a crowd `--gate 0.5
+//!   `"plan_partial": true`, instead of none); `--wall-margin M` (0: a
+//!   return within M of the map's walls is the wall, not a person, and so
+//!   is a track centred within M of them: pillars' edges are not people
+//!   when the localisation or the scan's timing is off a little). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -98,6 +101,9 @@ struct Map {
     /// The walls at the map's own resolution, for telling points on them
     /// from points on people: (origin, resolution, occupied cells).
     fine: (DVec3, f64, HashSet<(i64, i64)>),
+    /// How near a map wall (m) a return is the wall, not a person
+    /// (`--wall-margin`; 0: within a cell of the map's own).
+    margin: f64,
 }
 
 impl Map {
@@ -130,18 +136,40 @@ impl Map {
             grid: Arc::new(grid),
             z: res * k as f64 * 0.5,
             fine: (origin, res, fine),
+            margin: 0.0,
         }
     }
 
     /// Whether `p` is on a wall: within a cell of one at the map's own
-    /// resolution.
+    /// resolution, or within `margin` of one's centre. A margin keeps the
+    /// edges of round things (pillars, posts) from being people when the
+    /// localisation is a few centimetres off.
     fn on_wall(&self, p: DVec3) -> bool {
         let (origin, res, cells) = &self.fine;
         let (i, j) = (
             ((p.x - origin.x) / res).floor() as i64,
             ((p.y - origin.y) / res).floor() as i64,
         );
-        (-1..=1).any(|di| (-1..=1).any(|dj| cells.contains(&(i + di, j + dj))))
+        let n = ((self.margin / res).ceil() as i64).max(1);
+        (-n..=n).any(|di| {
+            (-n..=n).any(|dj| {
+                let near = di.abs() <= 1 && dj.abs() <= 1
+                    || (di as f64).hypot(dj as f64) * res <= self.margin;
+                near && cells.contains(&(i + di, j + dj))
+            })
+        })
+    }
+
+    /// The tracks, without those centred on the walls when there is a
+    /// margin: a person's centre is a body's half-width from any wall.
+    fn off_walls(&self, tracks: &[Track3DSnapshot]) -> Vec<Track3DSnapshot> {
+        tracks
+            .iter()
+            .filter(|s| {
+                self.margin <= 0.0 || !self.on_wall(DVec3::new(s.position[0], s.position[1], 0.0))
+            })
+            .cloned()
+            .collect()
     }
 
     /// `p` if its cell is free for a robot of `radius_m` (the walls grown
@@ -211,6 +239,7 @@ struct Options {
     expansions: usize,
     hard_expansions: usize,
     plan_budget_ms: f64,
+    wall_margin: f64,
     detect: Detect,
 }
 
@@ -248,6 +277,7 @@ impl Options {
             expansions: flag("--expansions", 60_000.0) as usize,
             hard_expansions: flag("--hard-expansions", 0.0) as usize,
             plan_budget_ms: flag("--plan-budget-ms", 0.0),
+            wall_margin: flag("--wall-margin", 0.0),
             detect: Detect {
                 min_points: flag("--person-points", 10.0) as usize,
                 min_height_m: flag("--person-height", 0.6),
@@ -298,6 +328,13 @@ fn resample(
             let near = wall[(k + BEAMS - 1) % BEAMS]
                 .min(wall[k])
                 .min(wall[(k + 1) % BEAMS]);
+            // A return within the margin of a map wall is that wall.
+            if map.margin > 0.0
+                && r < near
+                && map.on_wall(DVec3::new(o.x + a.cos() * r, o.y + a.sin() * r, 0.0))
+            {
+                return (r, r);
+            }
             (r, near)
         })
         .collect()
@@ -616,6 +653,7 @@ fn main() {
         expansions,
         hard_expansions,
         plan_budget_ms,
+        wall_margin,
         detect,
     } = Options::parse(&args);
     let laser = Laser {
@@ -653,7 +691,10 @@ fn main() {
         let line = line.expect("stdin");
         let v: serde_json::Value = serde_json::from_str(&line).expect("json line");
         if let Some(m) = v.get("map") {
-            map = Some(Map::from_json(m, unknown_is_wall, cell));
+            map = Some(Map {
+                margin: wall_margin,
+                ..Map::from_json(m, unknown_is_wall, cell)
+            });
             continue;
         }
         if let Some(g) = v.get("goal") {
@@ -684,7 +725,8 @@ fn main() {
             senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
         }
         // The tracks the forecast is made of (not tentative ones).
-        let mut reply = serde_json::json!({ "tracks": tracks(&senses.snapshots) });
+        let people = map.off_walls(&senses.snapshots);
+        let mut reply = serde_json::json!({ "tracks": tracks(&people) });
         // A speed limit for this frame's plans (a speed zone the robot is in).
         let speed = v["max_speed"]
             .as_f64()
@@ -696,12 +738,7 @@ fn main() {
         let forecast = (want_plan || path_to.is_some()).then(|| {
             Arc::new(match v.get("people") {
                 Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
-                None => forecast_from_tracks(
-                    &capped(&senses.snapshots, max_person_speed),
-                    t,
-                    6.0,
-                    &config,
-                ),
+                None => forecast_from_tracks(&capped(&people, max_person_speed), t, 6.0, &config),
             })
         });
         let problem = |from: DVec3, to: DVec3| NavProblem {

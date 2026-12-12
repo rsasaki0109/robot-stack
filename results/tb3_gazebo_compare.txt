@@ -1,23 +1,32 @@
 # Nav2's TurtleBot3 Gazebo sim (tb3_sandbox, headless), the same 5 goals one after another from (-2.0, -0.5).
-# nav2: tb3_simulation_launch.py defaults (MPPI, vx_max 0.5). brain: tb3_brain.launch.py, 0.5 m/s.
-# brain-first: --radius 0.22 --cell 0.1, default tracker; brain: + --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 (the CrowdBot settings).
-# time: sim s; path: m by TF; nearest: nearest laser return (m) during the leg. No people in this world.
-                        goal     result   time s   path m   off m  nearest m
-nav2           (+1.80,+0.50)  SUCCEEDED     16.9     4.34    0.23       0.34
-nav2           (+0.50,+1.80)  SUCCEEDED      9.4     2.25    0.05       0.35
-nav2           (-0.50,-1.80)  SUCCEEDED     19.5     4.73    0.18       0.36
-nav2           (-1.80,+0.50)  SUCCEEDED     13.5     3.45    0.12       0.35
-nav2           (+0.55,-0.55)  SUCCEEDED     10.9     3.28    0.22       0.33
-nav2                   total  5/5           70.1    18.05               0.33
-brain-first    (+1.80,+0.50)  SUCCEEDED     11.5     4.53    0.15       0.28
-brain-first    (+0.50,+1.80)  SUCCEEDED      9.3     2.73    0.12       0.26
-brain-first    (-0.50,-1.80)  SUCCEEDED     30.4     7.80    0.16       0.19
-brain-first    (-1.80,+0.50)  SUCCEEDED     25.0     4.51    0.10       0.16
-brain-first    (+0.55,-0.55)  SUCCEEDED     10.5     3.03    0.22       0.21
-brain-first            total  5/5           86.7    22.60               0.16
-brain          (+1.80,+0.50)  SUCCEEDED     11.5     4.50    0.16       0.34
-brain          (+0.50,+1.80)  SUCCEEDED     20.6     5.91    0.14       0.20
-brain          (-0.50,-1.80)  SUCCEEDED     16.0     4.79    0.15       0.25
-brain          (-1.80,+0.50)  SUCCEEDED     11.9     3.80    0.15       0.24
-brain          (+0.55,-0.55)  SUCCEEDED     10.9     3.72    0.25       0.27
-brain                  total  5/5           70.9    22.72               0.20
+# nav2: tb3_simulation_launch.py defaults (MPPI, vx_max 0.5). The brain: tb3_brain.launch.py, 0.5 m/s, --cell 0.1.
+# brain-first: --radius 0.22, default tracker; brain-nomargin: --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 (the CrowdBot settings);
+# brain: the same + --wall-margin 0.15 (the launch file's default). tracks a frame: the brain's 'people' (there are none).
+# time: sim s; path: m by TF; nearest: nearest laser return (m) during the leg.
+                            goal     result   time s   path m   off m  nearest m
+nav2               (+1.80,+0.50)  SUCCEEDED     16.9     4.34    0.23       0.34
+nav2               (+0.50,+1.80)  SUCCEEDED      9.4     2.25    0.05       0.35
+nav2               (-0.50,-1.80)  SUCCEEDED     19.5     4.73    0.18       0.36
+nav2               (-1.80,+0.50)  SUCCEEDED     13.5     3.45    0.12       0.35
+nav2               (+0.55,-0.55)  SUCCEEDED     10.9     3.28    0.22       0.33
+nav2                       total  5/5           70.1    18.05               0.33
+brain-first        (+1.80,+0.50)  SUCCEEDED     11.5     4.53    0.15       0.28
+brain-first        (+0.50,+1.80)  SUCCEEDED      9.3     2.73    0.12       0.26
+brain-first        (-0.50,-1.80)  SUCCEEDED     30.4     7.80    0.16       0.19
+brain-first        (-1.80,+0.50)  SUCCEEDED     25.0     4.51    0.10       0.16
+brain-first        (+0.55,-0.55)  SUCCEEDED     10.5     3.03    0.22       0.21
+brain-first                total  5/5           86.7    22.60               0.16
+brain-nomargin     (+1.80,+0.50)  SUCCEEDED     11.5     4.50    0.16       0.34
+brain-nomargin     (+0.50,+1.80)  SUCCEEDED     20.6     5.91    0.14       0.20
+brain-nomargin     (-0.50,-1.80)  SUCCEEDED     16.0     4.79    0.15       0.25
+brain-nomargin     (-1.80,+0.50)  SUCCEEDED     11.9     3.80    0.15       0.24
+brain-nomargin     (+0.55,-0.55)  SUCCEEDED     10.9     3.72    0.25       0.27
+brain-nomargin             total  5/5           70.9    22.72               0.20
+brain              (+1.80,+0.50)  SUCCEEDED     11.5     4.57    0.17       0.27
+brain              (+0.50,+1.80)  SUCCEEDED      7.0     2.32    0.24       0.26
+brain              (-0.50,-1.80)  SUCCEEDED     14.8     4.65    0.18       0.23
+brain              (-1.80,+0.50)  SUCCEEDED      9.4     3.02    0.15       0.27
+brain              (+0.55,-0.55)  SUCCEEDED     11.8     3.45    0.25       0.27
+brain                      total  5/5           54.6    18.01               0.23
+
+# phantom tracks a frame (brain_node's log): brain-first 2-3.5, brain-nomargin 1.3; --wall-margin on returns only 0.8 and 0.4 (two runs); on returns and track centres (brain) 0.3.
