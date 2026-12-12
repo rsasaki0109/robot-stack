@@ -26,8 +26,11 @@ from launch_ros.actions import Node
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
 # "approach" zone: slow or stop 1.2 s before the footprint would meet a
-# laser return), with the waffle's footprint given as a polygon, since
-# there is no local costmap to publish it.
+# laser return), with the footprint given as a circle, since there is no
+# local costmap to publish it. Nav2 publishes a 0.22 m circle (its
+# robot_radius); 0.2 m is the waffle's own half-diagonal. A square of
+# half-side 0.22 reaches 0.31 m at the corners and froze the robot
+# turning in place 0.2 m from a wall.
 MONITOR = """collision_monitor:
   ros__parameters:
     use_sim_time: true
@@ -42,9 +45,9 @@ MONITOR = """collision_monitor:
     stop_pub_timeout: 2.0
     polygons: [FootprintApproach]
     FootprintApproach:
-      type: polygon
+      type: circle
       action_type: approach
-      points: "[[0.22, 0.22], [0.22, -0.22], [-0.22, -0.22], [-0.22, 0.22]]"
+      radius: 0.2
       time_before_collision: 1.2
       simulation_time_step: 0.1
       min_points: 6
