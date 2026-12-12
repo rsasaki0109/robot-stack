@@ -224,7 +224,8 @@ class Brain(LifecycleNode):
             self.relocaliser = None  # built from the map
             self.relocalised_at = -math.inf
             self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
-            self.create_timer(0.5, self.check_localisation, callback_group=group)
+            self.relocalising = threading.Lock()  # one search at a time
+            self.create_timer(0.25, self.check_localisation, callback_group=group)
         for action, name, run in (
             (NavigateToPose, "navigate_to_pose", self.navigate),
             (NavigateThroughPoses, "navigate_through_poses", self.navigate_through),
@@ -451,16 +452,26 @@ class Brain(LifecycleNode):
 
     def check_localisation(self):
         """With `relocalise`: when under 70 % of the scan is within 8 cm of
-        the map's walls (a shove the odometry did not feel), the pose
-        within 0.5 m and 20 degrees that fits best, if 75 % or more of the
-        scan fits it, goes to AMCL as `/initialpose`."""
+        the map's walls (a shove the odometry did not feel, or wheels
+        turning a robot someone holds still), the pose within 0.4 m and 46
+        degrees that fits best, if 75 % or more of the scan fits it, goes
+        to AMCL as `/initialpose`. Checked 4 times a second: held by
+        someone, the pose was seen to turn 25-85 degrees a second."""
+        if not self.relocalising.acquire(blocking=False):
+            return
+        try:
+            self.check_localisation_now()
+        finally:
+            self.relocalising.release()
+
+    def check_localisation_now(self):
         with self.lock:
             scan, m = self.scan, self.map_msg
         if scan is None or m is None:
             return
         now = self.get_clock().now().nanoseconds * 1e-9
-        if now - self.relocalised_at < 2.0:
-            return  # AMCL settling on the last one
+        if now - self.relocalised_at < 0.5:
+            return  # AMCL taking the last one
         if self.relocaliser is None or self.relocaliser_map is not m:
             data = np.asarray(m.data, dtype=np.int16).reshape(m.info.height, m.info.width)
             self.relocaliser = Relocaliser(
@@ -482,7 +493,7 @@ class Brain(LifecycleNode):
         if len(pts) < 30 or self.relocaliser.fit(pts, pose) >= 0.7:
             return
         before = self.relocaliser.fit(pts, pose)
-        found, fit = self.relocaliser.search(pts, pose)
+        found, fit = self.relocaliser.search(pts, pose, 0.4, 0.8)
         if fit < 0.75:
             return
         msg = PoseWithCovarianceStamped()
