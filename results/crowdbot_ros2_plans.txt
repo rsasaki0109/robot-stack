@@ -1,0 +1,69 @@
+CrowdBot_v2 (Zenodo 10.5281/zenodo.17694140, CC BY 4.0), processed_1203_manual_defaced: the brain's plans on its lidar, through the whole ROS 2 launch, scored against where the reference people really were
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.25 --gate 0.5 --accel 0.3 --confirm 3"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --goals --rate 0.5
+plans: 161 asked, 149 made, 2 starting within 0.5 m of someone left out; of 147, within 0.5 m of a person where they really were:
+  brain     within 1 s  10.9%   within 3 s  31.3%
+  straight  within 1 s   3.4%   within 3 s  37.4%
+  qolo      within 1 s   1.4%   within 3 s   4.8%
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 554 of 651 frames answered and scored (rate 0.5)
+within 7 m, per frame: 25.4 reference people, 29.3 tracks
+recall 48.4%  precision 42.0%  (match within 0.5 m)
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.25 --gate 0.5 --accel 0.3 --confirm 3"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --goals --rate 0.5
+plans: 215 asked, 215 made, 0 starting within 0.5 m of someone left out; of 215, within 0.5 m of a person where they really were:
+  brain     within 1 s   0.9%   within 3 s  16.7%
+  straight  within 1 s   3.3%   within 3 s  25.1%
+  qolo      within 1 s   0.0%   within 3 s   0.0%
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 839 of 856 frames answered and scored (rate 0.5)
+within 7 m, per frame: 21.8 reference people, 17.9 tracks
+recall 34.6%  precision 42.1%  (match within 0.5 m)
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 --max-person-speed 0.01"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --goals --rate 0.5
+plans: 163 asked, 146 made, 2 starting within 0.5 m of someone left out; of 144, within 0.5 m of a person where they really were:
+  brain     within 1 s  10.4%   within 3 s  36.1%
+  straight  within 1 s   3.5%   within 3 s  38.2%
+  qolo      within 1 s   1.4%   within 3 s   4.9%
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 522 of 651 frames answered and scored (rate 0.5)
+within 7 m, per frame: 25.7 reference people, 29.6 tracks
+recall 47.1%  precision 40.9%  (match within 0.5 m)
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 --max-person-speed 0.01"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --goals --rate 0.5
+plans: 215 asked, 215 made, 0 starting within 0.5 m of someone left out; of 215, within 0.5 m of a person where they really were:
+  brain     within 1 s   1.9%   within 3 s  18.6%
+  straight  within 1 s   3.3%   within 3 s  25.1%
+  qolo      within 1 s   0.0%   within 3 s   0.0%
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 823 of 856 frames answered and scored (rate 0.5)
+within 7 m, per frame: 22.0 reference people, 17.9 tracks
+recall 34.4%  precision 42.2%  (match within 0.5 m)
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.25 --gate 0.5 --accel 0.3 --confirm 3"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom --goals --rate 1.0
+plans: 153 asked, 145 made, 2 starting within 0.5 m of someone left out; of 143, within 0.5 m of a person where they really were:
+  brain     within 1 s   7.0%   within 3 s  25.9%
+  straight  within 1 s   3.5%   within 3 s  35.7%
+  qolo      within 1 s   1.4%   within 3 s   4.9%
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 501 of 651 frames answered and scored (rate 1.0)
+within 7 m, per frame: 25.3 reference people, 28.4 tracks
+recall 46.1%  precision 41.2%  (match within 0.5 m)
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.25 --gate 0.5 --accel 0.3 --confirm 3"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom --goals --rate 1.0
+plans: 212 asked, 212 made, 0 starting within 0.5 m of someone left out; of 212, within 0.5 m of a person where they really were:
+  brain     within 1 s   2.4%   within 3 s  17.5%
+  straight  within 1 s   3.3%   within 3 s  25.5%
+  qolo      within 1 s   0.0%   within 3 s   0.0%
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 758 of 856 frames answered and scored (rate 1.0)
+within 7 m, per frame: 22.2 reference people, 17.8 tracks
+recall 32.8%  precision 40.8%  (match within 0.5 m)
+
+Paired over both sequences, at rate 0.5 (brain against the straight line on the same plans; cv against standing still on the plans both runs made at the same time):
+1s cv (constant velocity): n 362 brain 18 straight 12 qolo 2; only brain 12, only straight 6, p = 0.238
+1s static (standing still): n 359 brain 19 straight 12 qolo 2; only brain 13, only straight 6, p = 0.167
+  paired cv/static on 318 common plans: only cv 3, only static 4, p = 1
+3s cv (constant velocity): n 362 brain 82 straight 109 qolo 7; only brain 16, only straight 43, p = 0.000584
+3s static (standing still): n 359 brain 92 straight 109 qolo 7; only brain 17, only straight 34, p = 0.0241
+  paired cv/static on 318 common plans: only cv 8, only static 14, p = 0.286

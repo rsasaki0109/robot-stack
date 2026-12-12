@@ -102,6 +102,7 @@ class Brain(Node):
         self.map_sent = False
         self.lags = []
         self.seen = []  # people tracked, per frame
+        self.last_plan_error = None  # why the last plan failed, if it did
 
         group = ReentrantCallbackGroup()
         latched = QoSProfile(
@@ -285,6 +286,11 @@ class Brain(Node):
             lag = self.get_clock().now().nanoseconds * 1e-9 - t
             self.lags.append(lag)
             self.seen.append(len(reply.get("tracks", [])))
+            if "plan" in reply:
+                # Say why planning failed, once until it changes.
+                if "plan_error" in reply and reply["plan_error"] != self.last_plan_error:
+                    self.get_logger().warn(f"no plan: {reply['plan_error']}")
+                self.last_plan_error = reply.get("plan_error")
             self.publish_people(reply.get("tracks", []), scan.header.stamp)
             if len(self.lags) == 200:
                 self.lags.sort()

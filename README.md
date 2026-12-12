@@ -766,6 +766,44 @@ The brain answered 83-84 % of the frames in real time; it skips to the
 latest cloud when it falls behind. Through ROS 2, the brain finds about as
 many people as it does run directly.
 
+**Planning on that lidar through ROS 2** (`crowdbot_replay.py --goals`,
+[output](results/crowdbot_ros2_plans.txt)). Every 2 s the replay sends a
+goal on `/goal_pose`: where Qolo was 10 m further on, as in the crossings
+below. The robot cannot leave Qolo's path, because the lidar was only
+there. So each plan the brain publishes (3 s ahead) is scored, not driven:
+does it come within 0.5 m of a reference person where they really were?
+It is compared with a straight line to the goal at 1 m/s, and with Qolo's
+own path. The replay ran at half speed, so the brain kept up. Over both
+sequences (362 plans):
+
+| path | within 0.5 m of someone in 1 s | in 3 s |
+|---|---:|---:|
+| the brain's plan, constant velocity forecast | 5.0 % | **22.7 %** |
+| the brain's plan, people standing still | 5.3 % | 25.6 % |
+| a straight line to the goal | 3.3 % | 30.1 % |
+| Qolo, as driven | 0.6 % | 1.9 % |
+
+- **Planning on the real lidar avoids people the straight line meets.**
+  Over 3 s, paired on the same plans, only the plan conflicted in 16 and
+  only the line in 43 (p = 0.0006).
+- **The forecast does not help yet.** Against people standing still: 8
+  against 14 (p = 0.29). The tracker finds about 40 % of the people.
+- **In the first second the plan is no better than the line** (12 against
+  6, p = 0.24). Why has not been measured.
+- **People made room for Qolo, not for the plan.** As in the crossings
+  replayed as recorded, a plan off Qolo's path meets people who never saw
+  it. Qolo's 1.9 % is the floor of that.
+- **In real time**, the brain answered 77-89 % of the frames, and its plans
+  conflicted in 3 s about as often (20.8 %).
+- **The fix for empty plans.** First, one plan in five came back empty
+  (32 of 163 on 19-27-16). The planner grows the walls by the robot's
+  radius and half a 0.4 m cell's diagonal, about 0.6 m. That closed the
+  passages between stalls that Qolo drove through: 26 of the 32 had the
+  start or the goal in a closed cell. `nav_brain` now moves a closed start
+  or goal to the nearest open cell within 1 m, which left 10 empty plans,
+  all of them out of search budget. Its reply now says why a plan failed
+  (`plan_error`), and `brain_node.py` logs it.
+
 #### Planning in that crowd, with people who make room as these did
 
 The same markets as crossings (`examples/crowdbot_crossing.rs`): the

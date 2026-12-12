@@ -25,7 +25,7 @@
 //! - **Out** (stdout), one line per scan: `{"tracks": [[x, y, vx, vy]],
 //!   (the confirmed and lost tracks the forecast is made of)
 //!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
-//!   empty when there is none).
+//!   empty when there is none, with why in `plan_error`).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -65,6 +65,9 @@ use sense::{Laser, Senses};
 use thor::PED_RADIUS_M;
 
 const BEAMS: usize = 360;
+/// A start or goal in a walled-off planning cell moves to the nearest free
+/// one within this (m).
+const SNAP_M: f64 = 1.0;
 
 /// The map: walls for the planner and for telling people from walls.
 struct Map {
@@ -118,6 +121,42 @@ impl Map {
             ((p.y - origin.y) / res).floor() as i64,
         );
         (-1..=1).any(|di| (-1..=1).any(|dj| cells.contains(&(i + di, j + dj))))
+    }
+
+    /// `p` if its cell is free for a robot of `radius_m` (the walls grown
+    /// as `SpaceTimeAstar` grows them: by the radius and half a cell's
+    /// diagonal), else the centre of the nearest such cell within `max_m`;
+    /// None if there is none. Coarse cells grown that much close passages
+    /// a robot can be in, as Qolo was between market stalls.
+    fn free_near(&self, p: DVec3, radius_m: f64, max_m: f64) -> Option<DVec3> {
+        let res = self.grid.resolution_m();
+        let g = &self.grid.inflated(radius_m + res * 3f64.sqrt() * 0.5);
+        let p = DVec3::new(p.x, p.y, self.z);
+        let c = g.cell_of(p)?;
+        if !g.is_occupied_cell(c) {
+            return Some(p);
+        }
+        let n = (max_m / res).ceil() as i64;
+        let [w, h, _] = g.dims();
+        let mut best: Option<(f64, DVec3)> = None;
+        for di in -n..=n {
+            for dj in -n..=n {
+                let (i, j) = (c[0] as i64 + di, c[1] as i64 + dj);
+                if i < 0 || j < 0 || i >= w as i64 || j >= h as i64 {
+                    continue;
+                }
+                let cell = [i as usize, j as usize, 0];
+                if g.is_occupied_cell(cell) {
+                    continue;
+                }
+                let q = g.cell_center(cell);
+                let d = (q - p).truncate().length();
+                if d <= max_m && best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, q));
+                }
+            }
+        }
+        best.map(|(_, q)| q)
     }
 
     /// How far a beam from `o` along (c, s) goes before a wall (or the
@@ -419,9 +458,13 @@ fn main() {
                     6.0,
                     &config,
                 )),
-                start_m: DVec3::new(o.x, o.y, map.z),
+                start_m: map
+                    .free_near(o, radius, SNAP_M)
+                    .unwrap_or(DVec3::new(o.x, o.y, map.z)),
                 start_t_s: t,
-                goal_m: DVec3::new(g.x, g.y, map.z),
+                goal_m: map
+                    .free_near(g, radius, SNAP_M)
+                    .unwrap_or(DVec3::new(g.x, g.y, map.z)),
                 goal_tolerance_m: 0.4,
                 robot_radius_m: radius,
                 limits: KinematicLimits {
@@ -430,11 +473,13 @@ fn main() {
                 },
                 risk_threshold: 0.05,
             };
-            let plan = planner
-                .plan_from_pose(&problem, vel, yaw)
-                .ok()
-                .map_or_else(Vec::new, |tr| sample(&tr, t));
-            reply["plan"] = serde_json::json!(plan);
+            match planner.plan_from_pose(&problem, vel, yaw) {
+                Ok(tr) => reply["plan"] = serde_json::json!(sample(&tr, t)),
+                Err(e) => {
+                    reply["plan"] = serde_json::json!([]);
+                    reply["plan_error"] = serde_json::json!(e.to_string());
+                }
+            }
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
