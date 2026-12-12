@@ -18,6 +18,8 @@
 //!     (see `detect_points`; z may be left out). `"people": [[x, y, vx,
 //!     vy]]` (map frame) plans around these people instead of the
 //!     brain's own tracks, e.g. a dataset's reference tracks.
+//!     `"max_speed": m/s` lowers the speed (and the `--limits`) for this
+//!     frame's plan, e.g. in a speed zone.
 //! - **Brain:** the scan is resampled to 360 beams in the map frame;
 //!   beams that end 0.2 m short of the map's walls are people, clustered
 //!   and tracked (`support/sense.rs`, `robot-perception`'s
@@ -583,6 +585,20 @@ fn main() {
                 .collect::<Vec<_>>(),
         });
         if let (true, Some(g)) = (v["plan"].as_bool().unwrap_or(false), goal) {
+            // A speed limit for this plan (a speed zone the robot is in).
+            let speed = v["max_speed"]
+                .as_f64()
+                .filter(|c| *c > 0.0)
+                .map_or(speed, |c| c.min(speed));
+            let planner = SpaceTimeAstar {
+                body_limits: body_limits.map(|b| BodyLimits {
+                    forward_mps: b.forward_mps.min(speed),
+                    sideways_mps: b.sideways_mps.min(speed),
+                    backward_mps: b.backward_mps.min(speed),
+                    ..b
+                }),
+                ..planner
+            };
             let problem = NavProblem {
                 map: Arc::clone(&map.grid),
                 forecast: Arc::new(match v.get("people") {

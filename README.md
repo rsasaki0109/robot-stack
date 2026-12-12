@@ -547,11 +547,8 @@ pauses and resumes (`autostart:=false`; `bond_timeout: 0.0` for the
 manager). It answers `navigate_to_pose` and `navigate_through_poses` with
 Nav2's feedback, takes goals in any TF frame and turns to their heading at
 the end, and fails a goal it cannot plan for with ComputePathToPose's error
-codes. Its velocity can go out on another topic (`cmd_vel_topic`,
-`stamped_cmd_vel`), e.g. through Nav2's collision monitor as in Nav2's own
-bringup. `scripts/ros2/nav2_dropin_check.py` drives it with Nav2's
-unmodified `BasicNavigator` and `waypoint_follower` in an empty THÖR room,
-and all 11 checks pass:
+codes. `scripts/ros2/nav2_dropin_check.py` drives it with Nav2's
+unmodified `BasicNavigator` and `waypoint_follower` in an empty THÖR room:
 - `waitUntilNav2Active`;
 - `goToPose` with a heading and its feedback;
 - a goal in `base_link`;
@@ -561,10 +558,28 @@ and all 11 checks pass:
 - a goal in a wall (FAILED, GOAL_OCCUPIED);
 - pause and resume.
 
+**Nav2's safety layer around it**, in the same run:
+- **Collision monitor.** Nav2's own `collision_monitor` sits between the
+  brain's velocity (`cmd_vel_topic:=cmd_vel_smoothed`) and the robot, as in
+  Nav2's bringup. Something appears 0.45 m in front of the moving robot,
+  inside the monitor's stop zone (0.5 m). The monitor passed none of the
+  brain's forward commands, and the robot stopped short of touching. The
+  stop zone has to allow for the robot's travel while the monitor sees and
+  stops: with the obstacle 0.3 m ahead and the zone 0.4 m, the robot ran
+  5 cm into it.
+- **Keep-out and speed zones** in Nav2's costmap filter format: masks from
+  Nav2's `map_server`, announced by its `costmap_filter_info_server`, read
+  with `filter_info_topics`. The robot went round a keep-out zone across
+  its way. In a 30 % speed zone it kept to the limit once inside: the
+  limit holds where the robot is, as with Nav2's speed filter, so it
+  enters at speed and slows within a control step. The brain also plans
+  at that speed there.
+
 Not there yet: Nav2's planner and controller actions (`compute_path_to_pose`,
-`follow_path`), behaviours (`spin`, `backup`), costmap services, speed and
-keep-out zones (costmap filters), and `navigate_through_poses` planning
-through all the poses at once (it goes to one after the other).
+`follow_path`), behaviours (`spin`, `backup`), costmap services, and
+`navigate_through_poses` planning through all the poses at once (it goes
+to one after the other). The keep-out mask's lethal cells (100) are walls;
+lower values are ignored.
 
 In the simulator and on the crossings real Nav2 drove, on the 197 that do
 not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):

@@ -19,7 +19,17 @@ Nav2's `waypoint_follower`) and then, through Nav2's unmodified
    NavigateToPose goals): SUCCEEDED, no waypoint missed;
 7. a goal inside a wall: FAILED, with ComputePathToPose's GOAL_OCCUPIED;
 8. the lifecycle manager pauses the navigation: a goal is rejected; it
-   resumes it: a goal succeeds.
+   resumes it: a goal succeeds;
+9. an obstacle appears 0.45 m in front of the moving robot: Nav2's
+   collision_monitor, between the brain (`cmd_vel_topic:=cmd_vel_smoothed`)
+   and the robot, stops it, and the goal is still reached once it is gone;
+10. a keep-out zone (Nav2's costmap filter format: a mask from Nav2's
+    map_server, announced by its costmap_filter_info_server) across the
+    way: the robot goes round it;
+11. a speed zone (30 %, the same way): the robot keeps to it once inside
+    (as Nav2's speed filter, the limit holds where the robot is, so it
+    enters at its speed and slows within a control step), and goes faster
+    elsewhere.
 
     python3.12 scripts/ros2/nav2_dropin_check.py THOR_EXPORT.json \\
         target/release/examples/nav_brain [OUT.txt]
@@ -32,6 +42,7 @@ import functools
 import math
 import os
 import signal
+import tempfile
 import subprocess
 import sys
 import threading
@@ -60,8 +71,70 @@ def run_sim(export):
     threading.Thread(target=ex.spin, daemon=True).start()
     sim.pose = [float(first["start"][0]), float(first["start"][1]), 0.0]
     sim.set_map(data["experiments"][first["exp"]])
+    from geometry_msgs.msg import PoseArray
+
+    obstacles = []
+
+    def on_obstacles(msg):
+        obstacles[:] = [[p.position.x, p.position.y] for p in msg.poses]
+
+    sim.create_subscription(PoseArray, "/dropin/obstacles", on_obstacles, 10)
     while rclpy.ok():
-        sim.step([])
+        sim.step([list(o) for o in obstacles])
+
+
+# The zones (map frame, m): x0, x1, y0, y1.
+KEEPOUT = (0.6, 1.4, 2.6, 4.2)
+SPEED = (3.6, 5.0, 2.6, 4.4)
+SPEED_PERCENT = 30
+
+
+def write_mask(path, zone, value):
+    """A 0.1 m mask over the THÖR room, `value` in `zone`, 0 elsewhere, for
+    Nav2's map_server in raw mode (pixel value = cell value)."""
+    import numpy as np
+
+    origin, res, w, h = (-6.4, -7.2), 0.1, 140, 172
+    img = np.zeros((h, w), dtype=np.uint8)
+    xs = origin[0] + (np.arange(w) + 0.5) * res
+    ys = origin[1] + (np.arange(h) + 0.5) * res
+    gx, gy = np.meshgrid(xs, ys)
+    img[(gx >= zone[0]) & (gx <= zone[1]) & (gy >= zone[2]) & (gy <= zone[3])] = value
+    with open(path + ".pgm", "wb") as f:
+        f.write(f"P5\n{w} {h}\n255\n".encode())
+        f.write(img[::-1].tobytes())  # first row of an image is the top
+    with open(path + ".yaml", "w") as f:
+        f.write(
+            f"image: {os.path.basename(path)}.pgm\nmode: raw\nresolution: {res}\n"
+            f"origin: [{origin[0]}, {origin[1]}, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n"
+        )
+    return path + ".yaml"
+
+
+MONITOR = """collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_smoothed
+    cmd_vel_out_topic: cmd_vel
+    transform_tolerance: 0.5
+    source_timeout: 2.0
+    stop_pub_timeout: 2.0
+    polygons: ["PolygonStop"]
+    PolygonStop:
+      type: polygon
+      points: "[[0.5, 0.2], [0.5, -0.2], [0.15, -0.2], [0.15, 0.2]]"
+      action_type: stop
+      min_points: 3
+      visualize: false
+      enabled: true
+    observation_sources: ["scan"]
+    scan:
+      type: scan
+      topic: /scan
+      enabled: true
+"""
 
 
 def main():
@@ -71,6 +144,15 @@ def main():
         run_sim(export)
         return
     env = dict(os.environ, DROPIN_ROLE="sim")
+    tmp = tempfile.mkdtemp(prefix="dropin_")
+    keepout_yaml = write_mask(os.path.join(tmp, "keepout"), KEEPOUT, 100)
+    speed_yaml = write_mask(os.path.join(tmp, "speed"), SPEED, SPEED_PERCENT)
+    monitor_yaml = os.path.join(tmp, "monitor.yaml")
+    open(monitor_yaml, "w").write(MONITOR)
+    managed = [
+        "keepout_mask_server", "keepout_filter_info_server", "speed_mask_server", "speed_filter_info_server",
+        "collision_monitor", "space_time_brain", "waypoint_follower",
+    ]
     # Each in its own process group, so that stopping it also stops what
     # `ros2 run` started.
     popen = functools.partial(subprocess.Popen, start_new_session=True)
@@ -79,7 +161,30 @@ def main():
         popen(
             [sys.executable, os.path.join(HERE, "brain_node.py"), "--ros-args",
              "-p", "use_sim_time:=true", "-p", f"brain:={brain}",
-             "-p", "brain_args:=--limits 1,0,0,1.5", "-p", "autostart:=false"]
+             "-p", "brain_args:=--limits 1,0,0,1.5", "-p", "autostart:=false",
+             "-p", "cmd_vel_topic:=cmd_vel_smoothed",
+             "-p", "filter_info_topics:=/keepout_filter_info,/speed_filter_info"]
+        ),
+        *[
+            popen(
+                ROS2 + ["run", "nav2_map_server", "map_server", "--ros-args", "-r", f"__node:={kind}_mask_server",
+                        "-p", "use_sim_time:=true", "-p", f"yaml_filename:={yaml}",
+                        "-p", f"topic_name:=/{kind}_filter_mask", "-p", "frame_id:=map"]
+            )
+            for kind, yaml in (("keepout", keepout_yaml), ("speed", speed_yaml))
+        ],
+        *[
+            popen(
+                ROS2 + ["run", "nav2_map_server", "costmap_filter_info_server", "--ros-args",
+                        "-r", f"__node:={kind}_filter_info_server", "-p", "use_sim_time:=true",
+                        "-p", f"type:={kind_type}", "-p", f"filter_info_topic:=/{kind}_filter_info",
+                        "-p", f"mask_topic:=/{kind}_filter_mask", "-p", "base:=0.0", "-p", "multiplier:=1.0"]
+            )
+            for kind, kind_type in (("keepout", 0), ("speed", 1))
+        ],
+        popen(
+            ROS2 + ["run", "nav2_collision_monitor", "collision_monitor", "--ros-args",
+                    "--params-file", monitor_yaml]
         ),
         popen(
             ROS2 + ["run", "nav2_waypoint_follower", "waypoint_follower", "--ros-args",
@@ -89,7 +194,7 @@ def main():
             ROS2 + ["run", "nav2_lifecycle_manager", "lifecycle_manager", "--ros-args",
                     "-r", "__node:=lifecycle_manager_navigation",
                     "-p", "use_sim_time:=true", "-p", "autostart:=true", "-p", "bond_timeout:=0.0",
-                    "-p", "node_names:=['space_time_brain', 'waypoint_follower']"]
+                    "-p", f"node_names:={managed!r}"]
         ),
     ]
     lines = []
@@ -112,7 +217,7 @@ def main():
 
 def checks(lines):
     import rclpy
-    from geometry_msgs.msg import PoseStamped
+    from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist
     from lifecycle_msgs.srv import GetState
     from nav2_msgs.action import ComputePathToPose
     from nav2_msgs.srv import ManageLifecycleNodes
@@ -135,6 +240,19 @@ def checks(lines):
 
     watch = {}  # (x, y) -> nearest the robot came
     nav.create_subscription(Odometry, "/odom", on_odom, 10)
+    cmds = {"brain": None, "robot": None}
+    nav.create_subscription(Twist, "/cmd_vel_smoothed", lambda m: cmds.__setitem__("brain", m.linear.x), 10)
+    nav.create_subscription(Twist, "/cmd_vel", lambda m: cmds.__setitem__("robot", m.linear.x), 10)
+    obstacle_pub = nav.create_publisher(PoseArray, "/dropin/obstacles", 10)
+    track = []  # (x, y, v) while recording
+
+    def record(msg):
+        if recording:
+            track.append((msg.pose.pose.position.x, msg.pose.pose.position.y,
+                          math.hypot(msg.twist.twist.linear.x, msg.twist.twist.linear.y)))
+
+    recording = False
+    nav.create_subscription(Odometry, "/odom", record, 10)
 
     def check(name, ok, detail=""):
         lines.append(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  ({detail})" if detail else ""))
@@ -267,6 +385,78 @@ def checks(lines):
     nav.goToPose(pose(0.0, 0.0, 0.0))
     result, _ = wait_task()
     check("resumed: a goal succeeds", resumed and result == TaskResult.SUCCEEDED, f"resume {resumed}, {result}")
+
+    # 9. Something appears 0.7 m ahead (its near side 0.45 m, inside the
+    # monitor's stop zone, which reaches 0.5 m) of the moving robot.
+    nav.goToPose(pose(-3.0, -3.0, 0.0))
+    t0 = time.time()
+    while odom.get("v", 0.0) < 0.3 and time.time() - t0 < 20:
+        rclpy.spin_once(nav, timeout_sec=0.05)
+    speed_then = odom["v"]
+    ox = odom["x"] + 0.7 * math.cos(odom["yaw"])
+    oy = odom["y"] + 0.7 * math.sin(odom["yaw"])
+    msg = PoseArray()
+    msg.poses.append(Pose())
+    msg.poses[0].position.x, msg.poses[0].position.y = ox, oy
+    brain_fwd = robot_fwd = 0
+    nearest = math.inf
+    t0 = time.time()
+    while time.time() - t0 < 3.0:
+        obstacle_pub.publish(msg)
+        rclpy.spin_once(nav, timeout_sec=0.05)
+        nearest = min(nearest, math.hypot(odom["x"] - ox, odom["y"] - oy))
+        if time.time() - t0 > 0.5:  # once the monitor has a scan with it
+            brain_fwd += (cmds["brain"] or 0.0) > 0.01
+            robot_fwd += (cmds["robot"] or 0.0) > 0.01
+    obstacle_pub.publish(PoseArray())
+    spin_for(0.5)
+    obstacle_pub.publish(PoseArray())
+    result, _ = wait_task()
+    check("collision_monitor between brain and robot: stops it short of an obstacle in front",
+          robot_fwd == 0 and nearest > 0.5 and result == TaskResult.SUCCEEDED,
+          f"appeared 0.45 m ahead at {speed_then:.2f} m/s; forward commands passed {robot_fwd}"
+          f" (the brain sent {brain_fwd}); nearest centre {nearest:.2f} m"
+          f" (touching at 0.50); then {result}")
+
+    # 10. A keep-out zone across the way.
+    nav.goToPose(pose(-0.6, 3.4, 0.0))
+    wait_task()
+    track.clear()
+    recording = True
+    nav.goToPose(pose(3.0, 3.4, 0.0))
+    result, _ = wait_task()
+    recording = False
+    x0, x1, y0, y1 = KEEPOUT
+
+    def into(x, y):  # how far the robot's centre is inside the zone (m), < 0 outside
+        return min(x - x0, x1 - x, y - y0, y1 - y)
+
+    deepest = max(into(x, y) for x, y, _ in track)
+    check("keep-out zone (Nav2's filter mask): goes round it", result == TaskResult.SUCCEEDED and deepest < 0.0,
+          f"{result}; closest to the zone {-deepest:.2f} m outside" if deepest < 0 else f"{result}; {deepest:.2f} m inside")
+
+    # 11. A 30 % speed zone.
+    track.clear()
+    recording = True
+    nav.goToPose(pose(5.8, 3.4, 0.0))
+    result, _ = wait_task()
+    recording = False
+    x0, x1, y0, y1 = SPEED
+    cap = SPEED_PERCENT / 100 * 1.0
+
+    def depth(x, y):  # how far inside the zone (m), < 0 outside
+        return min(x - x0, x1 - x, y - y0, y1 - y)
+
+    inside = [(depth(x, y), v) for x, y, v in track if depth(x, y) >= 0.0]
+    over = [d for d, v in inside if v > cap + 0.02]
+    deep = sorted(v for d, v in inside if d >= 0.3)
+    outside = [v for x, y, v in track if depth(x, y) < -0.3]
+    ok = (result == TaskResult.SUCCEEDED and deep and max(deep) <= cap + 0.02
+          and max(over, default=0.0) < 0.3 and outside and max(outside) > 0.6)
+    check("speed zone (30 % of 1 m/s, Nav2's filter mask): keeps to it once inside", ok,
+          f"{result}; over the limit only within {max(over, default=0.0):.2f} m of the edge;"
+          f" deeper than 0.3 m fastest {max(deep, default=0):.2f}, median {deep[len(deep) // 2] if deep else 0:.2f} m/s"
+          f" ({len(deep)} samples); {max(outside, default=0):.2f} m/s outside")
     rclpy.shutdown()
 
 

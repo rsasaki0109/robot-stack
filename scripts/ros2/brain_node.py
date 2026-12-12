@@ -47,7 +47,13 @@ the robot turns to the goal's heading; `use_goal_yaw` false to skip that),
 poses before the last), `failure_tolerance` (5 s: a goal aborts when every
 plan for this long has failed, with ComputePathToPose's error code:
 205 start occupied, 206 goal occupied, 208 no valid path),
-`cmd_vel_topic` (/cmd_vel), `stamped_cmd_vel` (false).
+`cmd_vel_topic` (/cmd_vel), `stamped_cmd_vel` (false),
+`filter_info_topics` ("": comma-separated CostmapFilterInfo topics, as
+Nav2's `costmap_filter_info_server` publishes them; a keep-out mask's
+lethal cells (100) are walls to the brain, and a speed mask
+(percent or absolute) caps the speed, of the plan and of following it,
+where the robot is, as Nav2's speed filter does: 0 or unknown is no
+limit, otherwise `base + multiplier * value`).
 """
 
 import json
@@ -62,6 +68,7 @@ import rclpy
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist, TwistStamped
 from nav2_msgs.action import ComputePathToPose, NavigateThroughPoses, NavigateToPose
+from nav2_msgs.msg import CostmapFilterInfo
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -88,6 +95,19 @@ def duration(s):
 
 def yaw_of(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+KEEPOUT, SPEED_PERCENT, SPEED_ABSOLUTE = 0, 1, 2  # CostmapFilterInfo types
+
+
+def mask_at(mask, x, y):
+    """The mask's value at (x, y), -1 off it."""
+    info = mask.info
+    i = math.floor((x - info.origin.position.x) / info.resolution)
+    j = math.floor((y - info.origin.position.y) / info.resolution)
+    if 0 <= i < info.width and 0 <= j < info.height:
+        return mask.data[j * info.width + i]
+    return -1
 
 
 # Why a plan failed (nav_brain's plan_error) as ComputePathToPose's codes.
@@ -122,6 +142,8 @@ class Brain(LifecycleNode):
         self.stamped = p("stamped_cmd_vel", False).value
         cmd_topic = p("cmd_vel_topic", "/cmd_vel").value
         autostart = p("autostart", True).value
+        filter_topics = [t.strip() for t in p("filter_info_topics", "").value.split(",") if t.strip()]
+        self.filters = {}  # mask topic -> [type, base, multiplier, OccupancyGrid or None]
 
         self.proc = None
         self.stop = threading.Event()
@@ -160,6 +182,9 @@ class Brain(LifecycleNode):
                 LaserScan, "/scan", self.on_scan, qos_profile_sensor_data, callback_group=group
             )
         self.create_subscription(Odometry, "/odom", self.on_odom, 10, callback_group=group)
+        self.group, self.latched = group, latched
+        for topic in filter_topics:
+            self.create_subscription(CostmapFilterInfo, topic, self.on_filter_info, latched, callback_group=group)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal_pose, 10, callback_group=group)
         self.cmd_pub = self.create_publisher(TwistStamped if self.stamped else Twist, cmd_topic, 10)
         self.path_pub = self.create_publisher(Path, "/plan", 10)
@@ -235,6 +260,68 @@ class Brain(LifecycleNode):
         with self.lock:
             self.map_msg = msg
             self.map_sent = False
+
+    def on_filter_info(self, info):
+        topic = info.filter_mask_topic
+        with self.lock:
+            new = topic not in self.filters
+            mask = None if new else self.filters[topic][3]
+            self.filters[topic] = [info.type, info.base, info.multiplier, mask]
+            if info.type == KEEPOUT:
+                self.map_sent = False
+        if new:
+            self.get_logger().info(f"costmap filter (type {info.type}) on {topic}")
+            self.create_subscription(
+                OccupancyGrid, topic, lambda m, t=topic: self.on_mask(t, m), self.latched, callback_group=self.group
+            )
+
+    def on_mask(self, topic, msg):
+        self.get_logger().info(f"filter mask {topic}: {msg.info.width} x {msg.info.height}")
+        with self.lock:
+            self.filters[topic][3] = msg
+            if self.filters[topic][0] == KEEPOUT:
+                self.map_sent = False
+
+    def with_keepout(self, m):
+        """The map's cells as a list, with the keep-out masks' lethal cells
+        (100) as walls."""
+        info = m.info
+        data = np.array(m.data, dtype=np.int16).reshape(info.height, info.width)
+        with self.lock:
+            masks = [f[3] for f in self.filters.values() if f[0] == KEEPOUT and f[3] is not None]
+        if masks:
+            xs = info.origin.position.x + (np.arange(info.width) + 0.5) * info.resolution
+            ys = info.origin.position.y + (np.arange(info.height) + 0.5) * info.resolution
+            gx, gy = np.meshgrid(xs, ys)
+            for mask in masks:
+                mi = mask.info
+                mdata = np.array(mask.data, dtype=np.int16).reshape(mi.height, mi.width)
+                i = np.floor((gx - mi.origin.position.x) / mi.resolution).astype(int)
+                j = np.floor((gy - mi.origin.position.y) / mi.resolution).astype(int)
+                inside = (i >= 0) & (j >= 0) & (i < mi.width) & (j < mi.height)
+                lethal = np.zeros_like(inside)
+                lethal[inside] = mdata[j[inside], i[inside]] >= 100
+                data[lethal] = 100
+        return data.flatten().tolist()
+
+    def speed_cap(self, x, y):
+        """The lowest speed (m/s) the speed masks allow at (x, y), or None."""
+        cap = None
+        with self.lock:
+            filters = list(self.filters.values())
+        for kind, base, mult, mask in filters:
+            if kind not in (SPEED_PERCENT, SPEED_ABSOLUTE) or mask is None:
+                continue
+            v = mask_at(mask, x, y)
+            if v <= 0:
+                continue
+            limit = base + mult * v
+            if kind == SPEED_PERCENT:
+                if not 0.0 < limit < 100.0:
+                    continue
+                limit = self.max_speed * limit / 100.0
+            cap = limit if cap is None else min(cap, limit)
+        return cap
 
     def on_scan(self, msg):
         with self.lock:
@@ -355,7 +442,7 @@ class Brain(LifecycleNode):
                             "origin": [info.origin.position.x, info.origin.position.y],
                             "width": info.width,
                             "height": info.height,
-                            "data": list(m.data),
+                            "data": self.with_keepout(m),
                         }
                     }
                 )
@@ -391,6 +478,9 @@ class Brain(LifecycleNode):
             last_pose, last_scan_prev = (x, y), t
             want_plan = goal is not None and t - last_plan >= self.replan_s - 1e-6
             frame = {"t": t, "x": x, "y": y, "yaw": yaw, "vx": vx, "vy": vy, "plan": want_plan}
+            cap = self.speed_cap(x, y)
+            if cap is not None:
+                frame["max_speed"] = cap
             if self.cloud_topic:
                 pts = self.points(scan)
                 if pts is None:
@@ -512,8 +602,10 @@ class Brain(LifecycleNode):
             vx = (nx - px) / 0.2 + self.kp * (px - x)
             vy = (ny - py) / 0.2 + self.kp * (py - y)
             speed = math.hypot(vx, vy)
-            if speed > self.max_speed:
-                vx, vy, speed = vx / speed * self.max_speed, vy / speed * self.max_speed, self.max_speed
+            cap = self.speed_cap(x, y)
+            vmax = self.max_speed if cap is None else min(self.max_speed, cap)
+            if speed > vmax:
+                vx, vy, speed = vx / speed * vmax, vy / speed * vmax, vmax
             if speed > 0.05:
                 err = wrap(math.atan2(vy, vx) - yaw)
                 turn = max(-self.max_turn, min(self.max_turn, 2.0 * err))
