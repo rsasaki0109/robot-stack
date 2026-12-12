@@ -1,0 +1,79 @@
+# Nav2's TurtleBot3 Gazebo sim (tb3_sandbox, headless) with three walking people:
+# scripts/ros2/tb3_compare.py nav2|brain OUT --people  (people: scripts/ros2/tb3_people.py)
+# Three cylinders (r 0.2 m, 1.7 m tall) walk to and fro at 0.8 m/s along the corridors between
+# the pillars (y = 0.55 between x = -2 and 2; x = -0.55 and x = 0.55 between y = -2 and 2),
+# moved by Gazebo's set_pose 20 times a second by the sim clock. They do not react to the robot.
+# The robot drives to the 4 corners and back to the first (5 goals) off the people's lanes.
+# "touching": robot and person centres under 0.42 m (Nav2's 0.22 m robot radius + 0.2 m).
+# Per-leg rows: results/tb3_people_compare.jsonl ("run" says which).
+#
+# nav2: tb3_simulation_launch.py as it ships (MPPI, 0.5 m/s, collision monitor).
+# brain: tb3_brain.launch.py collision_monitor:=false, brain_args
+#   --radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15
+#   --plan-budget-ms 200 --expansions 400000   (runs 1 and 2 also --velocity-sigma 1)
+
+                            goal     result   time s   path m   laser m  wall m
+nav2                       run 1        5/5     57.6    17.05     0.07    0.27  person 0.23 m, touching in 1 legs (1.2 s)
+nav2                       run 2        5/5     58.7    16.98     0.23    0.22  person 0.40 m, touching in 3 legs (0.7 s)
+nav2                       run 3        5/5     58.5    17.00     0.18    0.31  person 0.41 m, touching in 1 legs (0.1 s)
+nav2                mean (range)  15/15  time 58.25 (57.59-58.66)  path 17.01 (16.98-17.05)
+brain                      run 1        5/5     81.5    31.25     0.00    0.01  person 0.04 m, touching in 3 legs (8.1 s)
+brain                      run 2        5/5     88.3    28.36     0.00    0.01  person 0.03 m, touching in 3 legs (9.2 s)
+brain                      run 3        5/5     91.8    33.03     0.01    0.04  person 0.10 m, touching in 3 legs (6.8 s)
+brain               mean (range)  15/15  time 87.18 (81.45-91.81)  path 30.88 (28.36-33.03)
+
+Other brain settings, one run each (none better):
+  --velocity-sigma 1 (another run)                 5/5  81.8 s  30.8 m  person 0.06 m, touching in 3 legs (2.5 s)
+  --limits 0.5,0,0,1.5 --velocity-sigma 1          5/5  67.7 s  22.9 m  person 0.04 m, touching in 3 legs (6.9 s)
+  with Nav2's collision monitor, --velocity-sigma 1 2/5 (stuck 0.13 m from a wall after goal 2, 3 x 240 s)
+  with the monitor, --radius 0.3 --clearance 0.2    2/5 (in contact 5.3 s, then "start is blocked")
+
+Nav2 does better here: as fast as without people (57.6-58.7 s), the person never nearer than
+0.23 m, mostly grazing (0.1-1.2 s in all). The brain touched people in 3 of 5 legs in every run.
+
+Why (from TB3_DUMP=1 dumps: scans, poses, the people's true positions, tracks, the brain's plan):
+
+1. The first contact is a person the tracker had not seen. In each brain run the first contact is
+   at ~9.6 s, at the crossing of lane x = -0.55 with the robot's way along y = -0.55. The person
+   walking down that lane was behind a pillar until 1.4 m away (run 3: first tracked at 7.6 s;
+   contact at 9.7 s): at 0.8 m/s against the robot's 0.5 m/s, a turning differential drive could not
+   get out of the way in time. Replayed through nav_brain with the people's true positions and
+   velocities instead of tracks (a scratch replay of the dump), the brain backs away from 6.8 s on
+   (plan risk 0.05); on its own tracks it kept going. Where and why Nav2 avoided this is not
+   checked (its paths and timing differ).
+
+2. A contact breaks the localisation, and then everything else. The people are moved by set_pose,
+   so a person walking into the robot shoves it; the wheel odometry does not see that, and AMCL
+   loses the pose. Laser returns that are neither the map's walls (within 0.15 m) nor a person:
+
+     run           0-5 s   5-10 s   10-15 s   whole run   (nav2 run 1 was not dumped)
+     nav2 run 2      0 %      0 %       1 %       0.1 %
+     nav2 run 3      0 %      0 %       0 %       0.4 %
+     brain run 1     0 %      9 %      64 %      57 %
+     brain run 2     0 %      9 %      65 %      40 %
+     brain run 3     0 %      0 %      49 %      50 %
+
+   With the map 0.3-0.35 m off, walls become "people": 5-6 phantom tracks a frame against the 3
+   people (tracks/frame 6.1-6.8), the forecast fills the corridors, and nearly every plan is over
+   the planner's risk threshold (nav_brain's new plan_risk: 115 of 125 plans counted in run 3, 125
+   of 125 with --velocity-sigma 1), so the least-risk fallback drives through what it takes for
+   people - and through real ones (its plans passed 0.0-0.1 m from where a person really was 0.3-
+   2.9 s later). The later contacts follow from this.
+
+3. Nav2's collision monitor does not help the brain. Its "approach" zone (as Nav2's bringup has it,
+   1.2 s ahead of the footprint) stops every motion once anything is inside the footprint, backing
+   away too: the brain passes things closer than Nav2 (nearest laser return 0.19 m against 0.32 m
+   without people) and froze for good 0.13-0.2 m from a wall or pillar; among the people it also
+   held the robot still in a lane a person was walking down (26 s in contact in one run). With a
+   0.22 m square footprint it froze turning in place by a wall; a 0.2 m circle (now) still froze.
+   tb3_brain.launch.py has it off by default (collision_monitor:=true turns it on).
+
+Also found on the way:
+- A run killed by `timeout` left its Gazebo and people running, and the next run shared them (its
+  people jumped between two positions). tb3_compare.py now stops its processes on SIGTERM and will
+  not start beside an earlier run's; the runs above were checked for such jumps (none).
+- --lost-s 0.6 and --gate 0.5 --accel 1 changed the track counts little (earlier single runs).
+
+Not shown here: whether the brain would beat Nav2 among people who do not shove it about, or with a
+localisation that survives a shove; the people here never step aside, and a non-reacting person
+walking into a stopped robot counts as touching.

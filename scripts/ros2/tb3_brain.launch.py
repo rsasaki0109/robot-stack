@@ -9,6 +9,13 @@ localization brings up map_server and AMCL as there.
 
     ros2 launch scripts/ros2/tb3_brain.launch.py \\
         brain:=target/release/examples/nav_brain brain_args:="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"
+
+`collision_monitor:=true` puts Nav2's collision monitor between the brain
+and the base, as Nav2's bringup has it. It is off by default: with the
+brain it froze the robot for good, 0.13-0.2 m from a wall or pillar
+(once anything is inside the footprint, its "approach" zone stops every
+motion, backing away too), and in the walking people's way
+(`results/tb3_people_compare.txt`).
 """
 
 import os
@@ -83,7 +90,7 @@ def generate_launch_description():
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
             # As Nav2's TB3 bringup: Nav2's collision monitor between the
             # brain's velocity and the robot.
-            DeclareLaunchArgument("collision_monitor", default_value="true"),
+            DeclareLaunchArgument("collision_monitor", default_value="false"),
             Node(
                 package="nav2_collision_monitor", executable="collision_monitor", output="screen",
                 parameters=[monitor_yaml], condition=monitor,

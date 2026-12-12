@@ -653,7 +653,51 @@ Getting there took three things ([output](results/tb3_gazebo_compare.txt)):
   not change the nearest approach (0.25 m with lookahead 0.5 s), so the
   launch file leaves it off.
 
+**With people walking in it, Nav2 does better**
+([output](results/tb3_people_compare.txt)). `tb3_compare.py --people`
+(`scripts/ros2/tb3_people.py`) puts three people (cylinders) in the
+same world, walking to and fro at 0.8 m/s along the corridors between
+the pillars, by the sim clock, not reacting to the robot; the robot goes
+to the corners, off their lanes:
 
+| TB3 sandbox, 3 walking people, 5 goals, 3 runs each | reached | time | path | nearest a person came | legs touching (time) |
+|---|---:|---:|---:|---:|---:|
+| Nav2 (as it ships) | 15/15 | **58.3 s** (57.6-58.7) | 17.0 m | 0.23 m | 5 of 15 (2.0 s) |
+| this brain (`collision_monitor:=false`) | 15/15 | 87.2 s (81.5-91.8) | 30.9 m | 0.03 m | 9 of 15 (24.1 s) |
+
+(Touching: centres under 0.42 m, Nav2's robot radius and a person's.)
+What the dumps (`TB3_DUMP=1`) show:
+- **The first contact is a person not yet seen.** In each brain run it
+  comes at ~9.6 s where the robot's way crosses a lane: the person was
+  behind a pillar until 1.4 m away, walking at 0.8 m/s against the
+  robot's 0.5 m/s, and a turning differential drive did not get out of
+  the way. Replayed with the people's true positions instead of tracks,
+  the brain backs off from 6.8 s on; on its tracks it kept going. Where
+  and why Nav2 avoided this is not checked (its paths and timing differ).
+- **A contact breaks the localisation, and with it the rest.** The
+  people are moved by Gazebo's `set_pose`, so walking into the robot
+  shoves it; AMCL loses the pose and from then on 40-57 % of the laser's
+  returns are neither the map's walls nor people (Nav2's dumped runs:
+  under 1 %). The walls become people (5-6 phantom tracks a frame against 3
+  people), nearly every plan is over the risk threshold (`plan_risk`,
+  new: 115 of 125), and the least-risk fallback drives through real
+  people as well as phantoms.
+- **Nav2's collision monitor does not help the brain.** Its "approach"
+  zone stops every motion once anything is inside the footprint,
+  backing away too; the brain passes things closer than Nav2, and it
+  froze for good 0.13-0.2 m from a wall, and in a person's lane. The
+  launch file can add it (`collision_monitor:=true`) and leaves it off.
+
+`--velocity-sigma M/S` (new: a track whose velocity is uncertain, as one
+just seen again from behind a pillar, is forecast to spread that fast)
+and planning for the turn (`--limits`) did not change this. What would:
+seeing round corners (taking what the laser cannot see as where someone
+may come from) and a localisation that survives a shove. Not shown: the
+brain against Nav2 among people who make room, as on THÖR and CrowdBot.
+
+#### Through ROS 2 on THÖR's crossings
+
+In the simulator and on the crossings real Nav2 drove, on the 197 that do
 not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
 
 | through ROS 2 | base | collisions (95 % CI) | reached | mean time |
