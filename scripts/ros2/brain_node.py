@@ -2,12 +2,19 @@
 """A ROS 2 node that drives a robot with the space-time brain
 (`examples/nav_brain.rs`) in place of Nav2.
 
-It answers Nav2's own `NavigateToPose` action (and `/goal_pose`), so what
-sends goals to Nav2 can send them here. In: `/map` (OccupancyGrid), `/scan`
+It speaks Nav2's interface, so what drives Nav2 can drive it: the
+`navigate_to_pose` and `navigate_through_poses` actions (and `/goal_pose`),
+with Nav2's feedback and error codes, goals in any TF frame and their
+final heading; and it is a lifecycle node, which Nav2's
+`lifecycle_manager` can start and stop (`autostart:=false`, and
+`bond_timeout: 0.0` for the manager), as `nav2_simple_commander` and
+Nav2's `waypoint_follower` expect. In: `/map` (OccupancyGrid), `/scan`
 (LaserScan), `/odom` (for the velocity; without it, from how the TF pose
 moves) and TF `map` -> `base_link` (for the pose, at the time each scan
 was taken: a scan that arrives late is still placed where it was seen).
-Out: `/cmd_vel` (Twist), `/plan` (Path, the next 3 s) and `/people`
+Out: `cmd_vel_topic` (Twist, or TwistStamped with `stamped_cmd_vel`; e.g.
+`cmd_vel_nav` with Nav2's collision_monitor in between, as in Nav2's own
+bringup), `/plan` (Path, the next 3 s) and `/people`
 (PoseArray in `map_frame`: the people the brain tracks, each facing the way
 it walks).
 
@@ -33,7 +40,14 @@ Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
 for where the plan will be this much later), `map_frame` (map), `base_frame` (base_link),
 `points` (false: use /scan), `cloud` (utlidar/cloud), `cloud_min_z` /
-`cloud_max_z` (-0.2 / 1.4), `cloud_cell` (0.05).
+`cloud_max_z` (-0.2 / 1.4), `cloud_cell` (0.05), `autostart` (true:
+configure and activate itself), `yaw_goal_tolerance` (0.25 rad; at the goal
+the robot turns to the goal's heading; `use_goal_yaw` false to skip that),
+`through_tolerance` (0.5 m: how near `navigate_through_poses` passes the
+poses before the last), `failure_tolerance` (5 s: a goal aborts when every
+plan for this long has failed, with ComputePathToPose's error code:
+205 start occupied, 206 goal occupied, 208 no valid path),
+`cmd_vel_topic` (/cmd_vel), `stamped_cmd_vel` (false).
 """
 
 import json
@@ -45,13 +59,15 @@ import time
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist
-from nav2_msgs.action import NavigateToPose
+from builtin_interfaces.msg import Duration
+from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist, TwistStamped
+from nav2_msgs.action import ComputePathToPose, NavigateThroughPoses, NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
-from rclpy.node import Node
+from rclpy.lifecycle import Node as LifecycleNode
+from rclpy.lifecycle import State, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan, PointCloud2
@@ -63,7 +79,23 @@ def wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
 
-class Brain(Node):
+def duration(s):
+    d = Duration()
+    ns = max(int(s * 1e9), 0)
+    d.sec, d.nanosec = divmod(ns, 1_000_000_000)
+    return d
+
+
+def yaw_of(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+# Why a plan failed (nav_brain's plan_error) as ComputePathToPose's codes.
+E = ComputePathToPose.Result
+PLAN_ERRORS = (("start is blocked", E.START_OCCUPIED), ("goal is blocked", E.GOAL_OCCUPIED))
+
+
+class Brain(LifecycleNode):
     def __init__(self):
         super().__init__("space_time_brain")
         p = self.declare_parameter
@@ -83,14 +115,21 @@ class Brain(Node):
         self.cloud_topic = cloud if p("points", False).value else ""
         self.cloud_z = (p("cloud_min_z", -0.2).value, p("cloud_max_z", 1.4).value)
         self.cloud_cell = p("cloud_cell", 0.05).value
+        self.use_goal_yaw = p("use_goal_yaw", True).value
+        self.yaw_tol = p("yaw_goal_tolerance", 0.25).value
+        self.through_tol = p("through_tolerance", 0.5).value
+        self.failure_tol = p("failure_tolerance", 5.0).value
+        self.stamped = p("stamped_cmd_vel", False).value
+        cmd_topic = p("cmd_vel_topic", "/cmd_vel").value
+        autostart = p("autostart", True).value
 
-        self.proc = subprocess.Popen(
-            [self.brain_path, *shlex.split(self.brain_args)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-        )
+        self.proc = None
+        self.stop = threading.Event()
+        self.active = False
+        self.task = 0  # bumped by every new goal; a running one sees it and ends
+        self.goal_yaw = None
+        self.goal_set_at = 0.0
+        self.plan_ok_at = 0.0  # when the brain last planned to the goal
         self.lock = threading.Lock()
         self.scan = None  # latest LaserScan
         self.twist = (0.0, 0.0)  # body-frame linear velocity from /odom
@@ -122,22 +161,73 @@ class Brain(Node):
             )
         self.create_subscription(Odometry, "/odom", self.on_odom, 10, callback_group=group)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal_pose, 10, callback_group=group)
-        self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.cmd_pub = self.create_publisher(TwistStamped if self.stamped else Twist, cmd_topic, 10)
         self.path_pub = self.create_publisher(Path, "/plan", 10)
         self.people_pub = self.create_publisher(PoseArray, "/people", 10)
         self.tf = Buffer()
         TransformListener(self.tf, self)
         self.create_timer(0.05, self.control, callback_group=group)
-        ActionServer(
-            self,
-            NavigateToPose,
-            "navigate_to_pose",
-            execute_callback=self.navigate,
-            goal_callback=lambda _: GoalResponse.ACCEPT,
-            cancel_callback=lambda _: CancelResponse.ACCEPT,
-            callback_group=group,
+        for action, name, run in (
+            (NavigateToPose, "navigate_to_pose", self.navigate),
+            (NavigateThroughPoses, "navigate_through_poses", self.navigate_through),
+        ):
+            ActionServer(
+                self,
+                action,
+                name,
+                execute_callback=run,
+                goal_callback=self.on_goal_request,
+                cancel_callback=lambda _: CancelResponse.ACCEPT,
+                callback_group=group,
+            )
+        if autostart:
+            self.trigger_configure()
+            self.trigger_activate()
+
+    # --- lifecycle --------------------------------------------------------
+
+    def on_configure(self, state: State) -> TransitionCallbackReturn:
+        self.proc = subprocess.Popen(
+            [self.brain_path, *shlex.split(self.brain_args)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
         )
-        threading.Thread(target=self.think, daemon=True).start()
+        with self.lock:
+            self.map_sent = False
+            self.sent_goal = None
+        self.stop.clear()
+        threading.Thread(target=self.think, args=(self.proc,), daemon=True).start()
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_activate(self, state: State) -> TransitionCallbackReturn:
+        self.active = True
+        return super().on_activate(state)
+
+    def on_deactivate(self, state: State) -> TransitionCallbackReturn:
+        self.active = False
+        self.set_goal(None)
+        self.publish_cmd(0.0, 0.0, 0.0)
+        return super().on_deactivate(state)
+
+    def on_cleanup(self, state: State) -> TransitionCallbackReturn:
+        self.end_brain()
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_shutdown(self, state: State) -> TransitionCallbackReturn:
+        self.active = False
+        self.end_brain()
+        return TransitionCallbackReturn.SUCCESS
+
+    def end_brain(self):
+        self.stop.set()
+        if self.proc is not None:
+            self.proc.terminate()
+            self.proc = None
+
+    def on_goal_request(self, _goal):
+        return GoalResponse.ACCEPT if self.active else GoalResponse.REJECT
 
     # --- inputs ---------------------------------------------------------
 
@@ -178,12 +268,40 @@ class Brain(Node):
             self.odom_at = self.get_clock().now().nanoseconds * 1e-9
 
     def on_goal_pose(self, msg):
-        self.set_goal((msg.pose.position.x, msg.pose.position.y))
+        if not self.active:
+            return
+        goal = self.in_map(msg)
+        if goal is not None:
+            self.set_goal(goal[:2], goal[2])
 
-    def set_goal(self, goal):
+    def in_map(self, msg):
+        """A PoseStamped as (x, y, yaw) in `map_frame`; None without the
+        transform."""
+        x, y = msg.pose.position.x, msg.pose.position.y
+        yaw = yaw_of(msg.pose.orientation)
+        frame = msg.header.frame_id or self.map_frame
+        if frame == self.map_frame:
+            return x, y, yaw
+        try:
+            tf = self.tf.lookup_transform(self.map_frame, frame, Time())
+        except Exception:  # noqa: BLE001 (no such frame, or not yet)
+            return None
+        o = tf.transform.translation
+        th = yaw_of(tf.transform.rotation)
+        c, s = math.cos(th), math.sin(th)
+        return o.x + c * x - s * y, o.y + s * x + c * y, wrap(yaw + th)
+
+    def set_goal(self, goal, yaw=None):
+        """A new goal (or None to stop): any task under way ends."""
+        now = self.get_clock().now().nanoseconds * 1e-9
         with self.lock:
             self.goal = goal
+            self.goal_yaw = yaw if self.use_goal_yaw else None
             self.plan = []
+            self.task += 1
+            self.goal_set_at = self.plan_ok_at = now
+            self.last_plan_error = None
+            return self.task
 
     def pose(self, stamp=None):
         """The robot in `map_frame`: at `stamp` (where the scan was taken)
@@ -199,23 +317,30 @@ class Brain(Node):
                 tf = self.tf.lookup_transform(self.map_frame, self.base_frame, Time())
             except Exception:  # noqa: BLE001 (no TF yet)
                 return None
-        q = tf.transform.rotation
-        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        yaw = yaw_of(tf.transform.rotation)
         return tf.transform.translation.x, tf.transform.translation.y, yaw
 
     # --- the brain --------------------------------------------------------
 
-    def send(self, obj):
-        self.proc.stdin.write(json.dumps(obj) + "\n")
-        self.proc.stdin.flush()
-
-    def think(self):
+    def think(self, proc):
         """Feed the brain scans (at most 10 a second), asking for a plan
-        every `replan_s`."""
+        every `replan_s`, until cleaned up."""
+
+        def send(obj):
+            proc.stdin.write(json.dumps(obj) + "\n")
+            proc.stdin.flush()
+
+        try:
+            self.think_with(proc, send)
+        except (BrokenPipeError, ValueError, json.JSONDecodeError):
+            if not self.stop.is_set():
+                raise
+
+    def think_with(self, proc, send):
         last_scan = -math.inf
         last_plan = -math.inf
         last_pose, last_scan_prev = None, None
-        while rclpy.ok():
+        while rclpy.ok() and not self.stop.is_set():
             with self.lock:
                 scan, goal, m = self.scan, self.goal, self.map_msg
                 map_due = m is not None and not self.map_sent
@@ -223,7 +348,7 @@ class Brain(Node):
                     self.map_sent = True
             if map_due:
                 info = m.info
-                self.send(
+                send(
                     {
                         "map": {
                             "resolution": info.resolution,
@@ -235,7 +360,7 @@ class Brain(Node):
                     }
                 )
             if goal != self.sent_goal:
-                self.send({"goal": None if goal is None else list(goal)})
+                send({"goal": None if goal is None else list(goal)})
                 self.sent_goal = goal
                 last_plan = -math.inf
             pose = None if scan is None else self.pose(scan.header.stamp)
@@ -280,8 +405,8 @@ class Brain(Node):
                         "ranges": [r if math.isfinite(r) else None for r in scan.ranges],
                     }
                 )
-            self.send(frame)
-            reply = json.loads(self.proc.stdout.readline())
+            send(frame)
+            reply = json.loads(proc.stdout.readline())
             # How old the scan is once the brain has answered (s).
             lag = self.get_clock().now().nanoseconds * 1e-9 - t
             self.lags.append(lag)
@@ -290,7 +415,11 @@ class Brain(Node):
                 # Say why planning failed, once until it changes.
                 if "plan_error" in reply and reply["plan_error"] != self.last_plan_error:
                     self.get_logger().warn(f"no plan: {reply['plan_error']}")
-                self.last_plan_error = reply.get("plan_error")
+                with self.lock:
+                    if self.goal == goal:
+                        self.last_plan_error = reply.get("plan_error")
+                        if self.last_plan_error is None:
+                            self.plan_ok_at = self.get_clock().now().nanoseconds * 1e-9
             self.publish_people(reply.get("tracks", []), scan.header.stamp)
             if len(self.lags) == 200:
                 self.lags.sort()
@@ -352,12 +481,30 @@ class Brain(Node):
                 return math.atan2(py - y, px - x)
         return None
 
+    def publish_cmd(self, vx, vy, wz):
+        if self.stamped:
+            cmd = TwistStamped()
+            cmd.header.stamp = self.get_clock().now().to_msg()
+            cmd.header.frame_id = self.base_frame
+            twist = cmd.twist
+        else:
+            cmd = twist = Twist()
+        twist.linear.x, twist.linear.y, twist.angular.z = float(vx), float(vy), float(wz)
+        self.cmd_pub.publish(cmd)
+
     def control(self):
+        if not self.active:
+            return
         cmd = Twist()
         with self.lock:
-            plan, goal = self.plan, self.goal
+            plan, goal, goal_yaw = self.plan, self.goal, self.goal_yaw
         pose = self.pose()
-        if plan and goal is not None and pose is not None:
+        if goal is not None and pose is not None and math.hypot(goal[0] - pose[0], goal[1] - pose[1]) <= self.goal_tol:
+            # Arrived: turn in place to the goal's heading, if it has one.
+            err = 0.0 if goal_yaw is None else wrap(goal_yaw - pose[2])
+            if abs(err) > self.yaw_tol * 0.5:
+                cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
+        elif plan and goal is not None and pose is not None:
             t = self.get_clock().now().nanoseconds * 1e-9
             x, y, yaw = pose
             px, py = self.at(plan, t)
@@ -391,35 +538,94 @@ class Brain(Node):
                 if ahead is not None:
                     err = wrap(ahead - yaw)
                     cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
-        self.cmd_pub.publish(cmd)
+        self.publish_cmd(cmd.linear.x, cmd.linear.y, cmd.angular.z)
 
-    # --- NavigateToPose --------------------------------------------------
+    # --- Nav2's actions ---------------------------------------------------
 
     def navigate(self, handle):
-        g = handle.request.pose.pose.position
-        goal = (g.x, g.y)
-        self.set_goal(goal)
-        feedback = NavigateToPose.Feedback()
-        result = NavigateToPose.Result()
-        while rclpy.ok():
-            if handle.is_cancel_requested:
-                self.set_goal(None)
-                handle.canceled()
-                return result
-            with self.lock:
-                if self.goal != goal:  # a newer goal took over
+        return self.drive(handle, [handle.request.pose], NavigateToPose)
+
+    def navigate_through(self, handle):
+        return self.drive(handle, list(handle.request.poses), NavigateThroughPoses)
+
+    def remaining(self, plan, goal, pose, now):
+        """(distance along the plan from now, then on to the goal; time to
+        the plan's end if it ends at the goal, else at full speed)."""
+        pts = [(x, y) for t, x, y in plan if t >= now]
+        if not pts:
+            d = math.hypot(goal[0] - pose[0], goal[1] - pose[1])
+            return d, d / max(self.max_speed, 1e-6)
+        d = math.hypot(pts[0][0] - pose[0], pts[0][1] - pose[1])
+        d += sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]))
+        rest = math.hypot(goal[0] - pts[-1][0], goal[1] - pts[-1][1])
+        return d + rest, max(plan[-1][0] - now, 0.0) + rest / max(self.max_speed, 1e-6)
+
+    def drive(self, handle, poses, action):
+        """Go to each pose in turn (passing the ones before the last within
+        `through_tolerance`), with Nav2's feedback and result."""
+        result = action.Result()
+        goals = [self.in_map(p) for p in poses]
+        if not goals or any(g is None for g in goals):
+            result.error_code = E.TF_ERROR if goals else E.UNKNOWN
+            result.error_msg = "no transform to the map frame" if goals else "no poses"
+            handle.abort()
+            return result
+        feedback = action.Feedback()
+        start = self.get_clock().now().nanoseconds * 1e-9
+        for i, (gx, gy, gyaw) in enumerate(goals):
+            last = i == len(goals) - 1
+            task = self.set_goal((gx, gy), gyaw if last else None)
+            while True:
+                time.sleep(0.02)
+                if not rclpy.ok():
+                    return result
+                now = self.get_clock().now().nanoseconds * 1e-9
+                with self.lock:
+                    stale = self.task != task
+                    plan, error = self.plan, self.last_plan_error
+                    failing = now - max(self.plan_ok_at, self.goal_set_at)
+                if handle.is_cancel_requested:
+                    if not stale:
+                        self.set_goal(None)
+                    handle.canceled()
+                    return result
+                if stale or not self.active:
+                    # A newer goal took over, or the node was deactivated.
                     handle.abort()
                     return result
-            pose = self.pose()
-            if pose is not None:
-                d = math.hypot(goal[0] - pose[0], goal[1] - pose[1])
-                feedback.distance_remaining = float(d)
+                if error is not None and failing > self.failure_tol:
+                    self.set_goal(None)
+                    result.error_code = next((c for k, c in PLAN_ERRORS if k in error), E.NO_VALID_PATH)
+                    result.error_msg = error
+                    handle.abort()
+                    return result
+                pose = self.pose()
+                if pose is None:
+                    continue
+                d = math.hypot(gx - pose[0], gy - pose[1])
+                dist, eta = self.remaining(plan, (gx, gy), pose, now)
+                for (ax, ay, _), (bx, by, _) in zip(goals[i:], goals[i + 1 :]):
+                    dist += math.hypot(bx - ax, by - ay)
+                    eta += math.hypot(bx - ax, by - ay) / max(self.max_speed, 1e-6)
+                feedback.current_pose.header.frame_id = self.map_frame
+                feedback.current_pose.header.stamp = self.get_clock().now().to_msg()
+                feedback.current_pose.pose.position.x, feedback.current_pose.pose.position.y = pose[0], pose[1]
+                feedback.current_pose.pose.orientation.z = math.sin(pose[2] / 2)
+                feedback.current_pose.pose.orientation.w = math.cos(pose[2] / 2)
+                feedback.navigation_time = duration(now - start)
+                feedback.estimated_time_remaining = duration(eta)
+                feedback.distance_remaining = float(dist)
+                feedback.number_of_recoveries = 0
+                if action is NavigateThroughPoses:
+                    feedback.number_of_poses_remaining = len(goals) - i
                 handle.publish_feedback(feedback)
-                if d <= self.goal_tol:
+                if not last and d <= self.through_tol:
+                    break
+                yaw_ok = gyaw is None or not self.use_goal_yaw or abs(wrap(gyaw - pose[2])) <= self.yaw_tol
+                if last and d <= self.goal_tol and yaw_ok:
                     self.set_goal(None)
                     handle.succeed()
                     return result
-            time.sleep(0.02)
         return result
 
 
@@ -431,7 +637,7 @@ def main():
     try:
         ex.spin()
     finally:
-        node.proc.terminate()
+        node.end_brain()
         rclpy.try_shutdown()
 
 

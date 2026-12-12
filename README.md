@@ -525,8 +525,8 @@ would see from the recording robot's place, not ours.
 ### In ROS 2, in Nav2's place
 
 `scripts/ros2/brain_node.py` puts the same brain on ROS 2. It answers Nav2's
-own `NavigateToPose` action (and `/goal_pose`), so whatever sends goals to
-Nav2 can send them to it. It reads `/map`, `/scan`, `/odom` and TF
+own `NavigateToPose` and `NavigateThroughPoses` actions (and `/goal_pose`),
+so whatever sends goals to Nav2 can send them to it. It reads `/map`, `/scan`, `/odom` and TF
 (`map` → `base_link`) and writes `/cmd_vel` and `/plan`. Behind it,
 `examples/nav_brain.rs` takes any occupancy grid and laser, tells people
 from the map's walls, tracks them, and plans in space and time around
@@ -540,6 +540,31 @@ python3 scripts/ros2/brain_node.py --ros-args -p use_sim_time:=true \
     -p brain:=target/release/examples/nav_brain -p brain_args:="--radius 0.25 --limits 1,0,0,1.5"
 python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator real Nav2 ran in
 ```
+
+**What drives Nav2 drives it** ([output](results/nav2_dropin_check.txt)).
+The node is a lifecycle node that Nav2's own `lifecycle_manager` starts,
+pauses and resumes (`autostart:=false`; `bond_timeout: 0.0` for the
+manager). It answers `navigate_to_pose` and `navigate_through_poses` with
+Nav2's feedback, takes goals in any TF frame and turns to their heading at
+the end, and fails a goal it cannot plan for with ComputePathToPose's error
+codes. Its velocity can go out on another topic (`cmd_vel_topic`,
+`stamped_cmd_vel`), e.g. through Nav2's collision monitor as in Nav2's own
+bringup. `scripts/ros2/nav2_dropin_check.py` drives it with Nav2's
+unmodified `BasicNavigator` and `waypoint_follower` in an empty THÖR room,
+and all 11 checks pass:
+- `waitUntilNav2Active`;
+- `goToPose` with a heading and its feedback;
+- a goal in `base_link`;
+- `cancelTask`;
+- `goThroughPoses`;
+- `followWaypoints`;
+- a goal in a wall (FAILED, GOAL_OCCUPIED);
+- pause and resume.
+
+Not there yet: Nav2's planner and controller actions (`compute_path_to_pose`,
+`follow_path`), behaviours (`spin`, `backup`), costmap services, speed and
+keep-out zones (costmap filters), and `navigate_through_poses` planning
+through all the poses at once (it goes to one after the other).
 
 In the simulator and on the crossings real Nav2 drove, on the 197 that do
 not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
