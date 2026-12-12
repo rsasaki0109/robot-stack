@@ -16,6 +16,7 @@
   ros2-go2-localize-cell0.2      12.2%   8.3- 17.5 %     100%       9.0s           0.45m
   ros2-go2-localize-cell0.05      21.3%  16.2- 27.6 %      95%      10.8s           0.40m
   ros2-go2-localize-truemap       5.6%   3.1-  9.7 %     100%       8.8s           0.48m
+  ros2-go2-points          5.1%   2.8-  9.1 %     100%       8.7s           0.53m
 == paired: only static collided 50, only cv collided 0, exact McNemar p = 1.776e-15
 == paired: only static collided 50, only tracked collided 2, exact McNemar p = 6.124e-13
 == paired: only static collided 21, only nav2-dwb collided 24, exact McNemar p = 0.766
@@ -31,6 +32,7 @@
 == paired: only static collided 41, only ros2-go2-localize-cell0.2 collided 14, exact McNemar p = 0.0003553
 == paired: only static collided 29, only ros2-go2-localize-cell0.05 collided 20, exact McNemar p = 0.2529
 == paired: only static collided 43, only ros2-go2-localize-truemap collided 3, exact McNemar p = 4.622e-10
+== paired: only static collided 46, only ros2-go2-points collided 5, exact McNemar p = 2.328e-09
 == paired: only cv collided 0, only tracked collided 2, exact McNemar p = 0.5
 == paired: only cv collided 0, only nav2-dwb collided 53, exact McNemar p = 2.22e-16
 == paired: only cv collided 0, only ros2-diff collided 35, exact McNemar p = 5.821e-11
@@ -45,6 +47,7 @@
 == paired: only cv collided 0, only ros2-go2-localize-cell0.2 collided 23, exact McNemar p = 2.384e-07
 == paired: only cv collided 0, only ros2-go2-localize-cell0.05 collided 41, exact McNemar p = 9.095e-13
 == paired: only cv collided 0, only ros2-go2-localize-truemap collided 10, exact McNemar p = 0.001953
+== paired: only cv collided 0, only ros2-go2-points collided 9, exact McNemar p = 0.003906
 == paired: only tracked collided 1, only nav2-dwb collided 52, exact McNemar p = 1.199e-14
 == paired: only tracked collided 1, only ros2-diff collided 34, exact McNemar p = 2.095e-09
 == paired: only tracked collided 2, only ros2-diff-nolimits collided 38, exact McNemar p = 1.493e-09
@@ -58,6 +61,7 @@
 == paired: only tracked collided 2, only ros2-go2-localize-cell0.2 collided 23, exact McNemar p = 1.943e-05
 == paired: only tracked collided 1, only ros2-go2-localize-cell0.05 collided 40, exact McNemar p = 3.82e-11
 == paired: only tracked collided 2, only ros2-go2-localize-truemap collided 10, exact McNemar p = 0.03857
+== paired: only tracked collided 2, only ros2-go2-points collided 9, exact McNemar p = 0.06543
 == paired: only nav2-dwb collided 34, only ros2-diff collided 16, exact McNemar p = 0.01535
 == paired: only nav2-dwb collided 29, only ros2-diff-nolimits collided 14, exact McNemar p = 0.03154
 == paired: only nav2-dwb collided 37, only ros2-diff-preturn collided 12, exact McNemar p = 0.0004698
@@ -70,6 +74,7 @@
 == paired: only nav2-dwb collided 43, only ros2-go2-localize-cell0.2 collided 13, exact McNemar p = 7.333e-05
 == paired: only nav2-dwb collided 29, only ros2-go2-localize-cell0.05 collided 17, exact McNemar p = 0.1038
 == paired: only nav2-dwb collided 46, only ros2-go2-localize-truemap collided 3, exact McNemar p = 6.981e-11
+== paired: only nav2-dwb collided 48, only ros2-go2-points collided 4, exact McNemar p = 1.307e-10
 == paired: only ros2-diff collided 10, only ros2-diff-nolimits collided 13, exact McNemar p = 0.6776
 == paired: only ros2-diff collided 17, only ros2-diff-preturn collided 10, exact McNemar p = 0.2478
 == paired: only ros2-diff collided 17, only ros2-diff-lookahead collided 8, exact McNemar p = 0.1078
@@ -81,6 +86,7 @@
 == paired: only ros2-diff collided 22, only ros2-go2-localize-cell0.2 collided 10, exact McNemar p = 0.0501
 == paired: only ros2-diff collided 13, only ros2-go2-localize-cell0.05 collided 19, exact McNemar p = 0.3771
 == paired: only ros2-diff collided 27, only ros2-go2-localize-truemap collided 2, exact McNemar p = 1.624e-06
+== paired: only ros2-diff collided 30, only ros2-go2-points collided 4, exact McNemar p = 6.165e-06
 == paired: only ros2-diff-nolimits collided 16, only ros2-diff-preturn collided 6, exact McNemar p = 0.05248
 == paired: only ros2-diff-nolimits collided 17, only ros2-diff-lookahead collided 5, exact McNemar p = 0.0169
 == paired: only ros2-diff-nolimits collided 32, only ros2-holonomic collided 4, exact McNemar p = 1.942e-06
@@ -91,6 +97,7 @@
 == paired: only ros2-diff-nolimits collided 23, only ros2-go2-localize-cell0.2 collided 8, exact McNemar p = 0.01067
 == paired: only ros2-diff-nolimits collided 12, only ros2-go2-localize-cell0.05 collided 15, exact McNemar p = 0.7011
 == paired: only ros2-diff-nolimits collided 30, only ros2-go2-localize-truemap collided 2, exact McNemar p = 2.463e-07
+== paired: only ros2-diff-nolimits collided 33, only ros2-go2-points collided 4, exact McNemar p = 1.084e-06
 == paired: only ros2-diff-preturn collided 9, only ros2-diff-lookahead collided 7, exact McNemar p = 0.8036
 == paired: only ros2-diff-preturn collided 23, only ros2-holonomic collided 5, exact McNemar p = 0.0009122
 == paired: only ros2-diff-preturn collided 24, only ros2-holonomic-watch collided 6, exact McNemar p = 0.001431
@@ -100,6 +107,7 @@
 == paired: only ros2-diff-preturn collided 18, only ros2-go2-localize-cell0.2 collided 13, exact McNemar p = 0.4731
 == paired: only ros2-diff-preturn collided 5, only ros2-go2-localize-cell0.05 collided 18, exact McNemar p = 0.01062
 == paired: only ros2-diff-preturn collided 20, only ros2-go2-localize-truemap collided 2, exact McNemar p = 0.0001211
+== paired: only ros2-diff-preturn collided 22, only ros2-go2-points collided 3, exact McNemar p = 0.0001565
 == paired: only ros2-diff-lookahead collided 21, only ros2-holonomic collided 5, exact McNemar p = 0.002494
 == paired: only ros2-diff-lookahead collided 22, only ros2-holonomic-watch collided 6, exact McNemar p = 0.003719
 == paired: only ros2-diff-lookahead collided 22, only ros2-go2-sport collided 2, exact McNemar p = 3.588e-05
@@ -108,6 +116,7 @@
 == paired: only ros2-diff-lookahead collided 17, only ros2-go2-localize-cell0.2 collided 14, exact McNemar p = 0.7201
 == paired: only ros2-diff-lookahead collided 9, only ros2-go2-localize-cell0.05 collided 24, exact McNemar p = 0.01353
 == paired: only ros2-diff-lookahead collided 21, only ros2-go2-localize-truemap collided 5, exact McNemar p = 0.002494
+== paired: only ros2-diff-lookahead collided 21, only ros2-go2-points collided 4, exact McNemar p = 0.0009105
 == paired: only ros2-holonomic collided 4, only ros2-holonomic-watch collided 4, exact McNemar p = 1
 == paired: only ros2-holonomic collided 8, only ros2-go2-sport collided 4, exact McNemar p = 0.3877
 == paired: only ros2-holonomic collided 6, only ros2-go2-launch collided 4, exact McNemar p = 0.7539
@@ -115,24 +124,32 @@
 == paired: only ros2-holonomic collided 7, only ros2-go2-localize-cell0.2 collided 20, exact McNemar p = 0.01916
 == paired: only ros2-holonomic collided 4, only ros2-go2-localize-cell0.05 collided 35, exact McNemar p = 3.353e-07
 == paired: only ros2-holonomic collided 5, only ros2-go2-localize-truemap collided 5, exact McNemar p = 1
+== paired: only ros2-holonomic collided 6, only ros2-go2-points collided 5, exact McNemar p = 1
 == paired: only ros2-holonomic-watch collided 7, only ros2-go2-sport collided 3, exact McNemar p = 0.3438
 == paired: only ros2-holonomic-watch collided 7, only ros2-go2-launch collided 5, exact McNemar p = 0.7744
 == paired: only ros2-holonomic-watch collided 8, only ros2-go2-localize collided 9, exact McNemar p = 1
 == paired: only ros2-holonomic-watch collided 7, only ros2-go2-localize-cell0.2 collided 20, exact McNemar p = 0.01916
 == paired: only ros2-holonomic-watch collided 5, only ros2-go2-localize-cell0.05 collided 36, exact McNemar p = 7.842e-07
 == paired: only ros2-holonomic-watch collided 6, only ros2-go2-localize-truemap collided 6, exact McNemar p = 1
+== paired: only ros2-holonomic-watch collided 7, only ros2-go2-points collided 6, exact McNemar p = 1
 == paired: only ros2-go2-sport collided 2, only ros2-go2-launch collided 4, exact McNemar p = 0.6875
 == paired: only ros2-go2-sport collided 5, only ros2-go2-localize collided 10, exact McNemar p = 0.3018
 == paired: only ros2-go2-sport collided 5, only ros2-go2-localize-cell0.2 collided 22, exact McNemar p = 0.001514
 == paired: only ros2-go2-sport collided 1, only ros2-go2-localize-cell0.05 collided 36, exact McNemar p = 5.53e-10
 == paired: only ros2-go2-sport collided 4, only ros2-go2-localize-truemap collided 8, exact McNemar p = 0.3877
+== paired: only ros2-go2-sport collided 4, only ros2-go2-points collided 7, exact McNemar p = 0.5488
 == paired: only ros2-go2-launch collided 5, only ros2-go2-localize collided 8, exact McNemar p = 0.5811
 == paired: only ros2-go2-launch collided 5, only ros2-go2-localize-cell0.2 collided 20, exact McNemar p = 0.004077
 == paired: only ros2-go2-launch collided 1, only ros2-go2-localize-cell0.05 collided 34, exact McNemar p = 2.095e-09
 == paired: only ros2-go2-launch collided 4, only ros2-go2-localize-truemap collided 6, exact McNemar p = 0.7539
+== paired: only ros2-go2-launch collided 4, only ros2-go2-points collided 5, exact McNemar p = 1
 == paired: only ros2-go2-localize collided 6, only ros2-go2-localize-cell0.2 collided 18, exact McNemar p = 0.02266
 == paired: only ros2-go2-localize collided 3, only ros2-go2-localize-cell0.05 collided 33, exact McNemar p = 2.272e-07
 == paired: only ros2-go2-localize collided 7, only ros2-go2-localize-truemap collided 6, exact McNemar p = 1
+== paired: only ros2-go2-localize collided 9, only ros2-go2-points collided 7, exact McNemar p = 0.8036
 == paired: only ros2-go2-localize-cell0.2 collided 10, only ros2-go2-localize-cell0.05 collided 28, exact McNemar p = 0.005098
 == paired: only ros2-go2-localize-cell0.2 collided 16, only ros2-go2-localize-truemap collided 3, exact McNemar p = 0.004425
+== paired: only ros2-go2-localize-cell0.2 collided 20, only ros2-go2-points collided 6, exact McNemar p = 0.009355
 == paired: only ros2-go2-localize-cell0.05 collided 33, only ros2-go2-localize-truemap collided 2, exact McNemar p = 3.673e-08
+== paired: only ros2-go2-localize-cell0.05 collided 33, only ros2-go2-points collided 1, exact McNemar p = 4.075e-09
+== paired: only ros2-go2-localize-truemap collided 7, only ros2-go2-points collided 6, exact McNemar p = 1

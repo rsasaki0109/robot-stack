@@ -25,6 +25,10 @@ Arguments: `brain` (target/release/examples/nav_brain), `brain_args`
 (`--radius 0.35`), `slam` (true), `slam_mode` (mapping), `map_file` (''),
 `map` ('', a map_server yaml), `cloud_topic` (utlidar/cloud),
 `state_topic` (sportmodestate), `min_height` / `max_height` (-0.2 / 0.5),
+`points` (false: the brain gets `/scan`; true: the cloud itself, cut to
+`cloud_min_z` / `cloud_max_z`, -0.2 / 1.4, and finds people standing up in
+it, as on CrowdBot's lidar; then add `--gate 0.5 --accel 0.3 --confirm 3`
+to `brain_args` in a crowd),
 `use_sim_time` (false). Run from the repository's root.
 """
 
@@ -59,6 +63,9 @@ def generate_launch_description():
         ("state_topic", "sportmodestate"),
         ("min_height", "-0.2"),
         ("max_height", "0.5"),
+        ("points", "false"),
+        ("cloud_min_z", "-0.2"),
+        ("cloud_max_z", "1.4"),
         ("use_sim_time", "false"),
     ]
     ros_args = lambda *params: [  # noqa: E731
@@ -198,6 +205,10 @@ def generate_launch_description():
                         ("brain", arg("brain")),
                         ("brain_args", arg("brain_args")),
                         ("holonomic", "true"),
+                        ("points", arg("points")),
+                        ("cloud", arg("cloud_topic")),
+                        ("cloud_min_z", arg("cloud_min_z")),
+                        ("cloud_max_z", arg("cloud_max_z")),
                         ("use_sim_time", arg("use_sim_time")),
                     ),
                 ],

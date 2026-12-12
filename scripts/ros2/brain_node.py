@@ -8,7 +8,11 @@ sends goals to Nav2 can send them here. In: `/map` (OccupancyGrid), `/scan`
 moves) and TF `map` -> `base_link` (for the pose). Out: `/cmd_vel` (Twist) and `/plan` (Path, the next 3 s).
 
 Every scan (at most 10 a second) goes to the brain, which tracks the people
-in it; every `replan_s` the brain also plans, in space and time, around
+in it; or, with `points:=true`, every point cloud on `cloud` (a 3D
+lidar's), moved into `base_frame`, cut to `cloud_min_z`..`cloud_max_z` (m)
+and thinned to `cloud_cell` (m), as points: the brain then finds people as
+clusters of points standing up (see `nav_brain`'s "points"); every
+`replan_s` the brain also plans, in space and time, around
 where those people will be. Between plans the node follows the plan: the
 plan's velocity plus `kp` times how far the robot is off it, as a
 differential drive (turn toward that velocity, go as much of it as the
@@ -23,7 +27,9 @@ Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
-for where the plan will be this much later), `map_frame` (map), `base_frame` (base_link).
+for where the plan will be this much later), `map_frame` (map), `base_frame` (base_link),
+`points` (false: use /scan), `cloud` (utlidar/cloud), `cloud_min_z` /
+`cloud_max_z` (-0.2 / 1.4), `cloud_cell` (0.05).
 """
 
 import json
@@ -33,6 +39,7 @@ import subprocess
 import threading
 import time
 
+import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import NavigateToPose
@@ -43,7 +50,8 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import LaserScan, PointCloud2
+from sensor_msgs_py import point_cloud2
 from tf2_ros import Buffer, TransformListener
 
 
@@ -67,6 +75,10 @@ class Brain(Node):
         self.lookahead_s = p("lookahead_s", 0.5).value
         self.map_frame = p("map_frame", "map").value
         self.base_frame = p("base_frame", "base_link").value
+        cloud = p("cloud", "utlidar/cloud").value
+        self.cloud_topic = cloud if p("points", False).value else ""
+        self.cloud_z = (p("cloud_min_z", -0.2).value, p("cloud_max_z", 1.4).value)
+        self.cloud_cell = p("cloud_cell", 0.05).value
 
         self.proc = subprocess.Popen(
             [self.brain_path, *shlex.split(self.brain_args)],
@@ -85,6 +97,7 @@ class Brain(Node):
         self.map_msg = None
         self.map_sent = False
         self.lags = []
+        self.seen = []  # people tracked, per frame
 
         group = ReentrantCallbackGroup()
         latched = QoSProfile(
@@ -94,9 +107,14 @@ class Brain(Node):
         )
         self.create_subscription(OccupancyGrid, "/map", self.on_map, latched, callback_group=group)
         # Best effort, as laser drivers and pointcloud_to_laserscan publish.
-        self.create_subscription(
-            LaserScan, "/scan", self.on_scan, qos_profile_sensor_data, callback_group=group
-        )
+        if self.cloud_topic:
+            self.create_subscription(
+                PointCloud2, self.cloud_topic, self.on_scan, qos_profile_sensor_data, callback_group=group
+            )
+        else:
+            self.create_subscription(
+                LaserScan, "/scan", self.on_scan, qos_profile_sensor_data, callback_group=group
+            )
         self.create_subscription(Odometry, "/odom", self.on_odom, 10, callback_group=group)
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal_pose, 10, callback_group=group)
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
@@ -125,6 +143,28 @@ class Brain(Node):
     def on_scan(self, msg):
         with self.lock:
             self.scan = msg
+
+    def points(self, cloud):
+        """The cloud in `base_frame`, in the height band, one point per
+        `cloud_cell` cell; None without its transform."""
+        try:
+            tf = self.tf.lookup_transform(self.base_frame, cloud.header.frame_id, Time())
+        except Exception:  # noqa: BLE001 (no TF yet)
+            return None
+        xyz = point_cloud2.read_points_numpy(cloud, field_names=("x", "y", "z"), skip_nans=True)
+        q, o = tf.transform.rotation, tf.transform.translation
+        x, y, z, w = q.x, q.y, q.z, q.w
+        rot = np.array(
+            [
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ]
+        )
+        pts = xyz.astype(np.float64) @ rot.T + np.array([o.x, o.y, o.z])
+        pts = pts[(pts[:, 2] >= self.cloud_z[0]) & (pts[:, 2] <= self.cloud_z[1])]
+        _, keep = np.unique(np.floor(pts / self.cloud_cell).astype(np.int64), axis=0, return_index=True)
+        return np.round(pts[np.sort(keep)], 3).tolist()
 
     def on_odom(self, msg):
         with self.lock:
@@ -210,31 +250,34 @@ class Brain(Node):
                     vx, vy = 0.0, 0.0
             last_pose, last_scan_prev = (x, y), t
             want_plan = goal is not None and t - last_plan >= self.replan_s - 1e-6
-            self.send(
-                {
-                    "t": t,
-                    "x": x,
-                    "y": y,
-                    "yaw": yaw,
-                    "vx": vx,
-                    "vy": vy,
-                    "angle_min": scan.angle_min,
-                    "angle_increment": scan.angle_increment,
-                    "range_max": scan.range_max,
-                    "ranges": [r if math.isfinite(r) else None for r in scan.ranges],
-                    "plan": want_plan,
-                }
-            )
+            frame = {"t": t, "x": x, "y": y, "yaw": yaw, "vx": vx, "vy": vy, "plan": want_plan}
+            if self.cloud_topic:
+                pts = self.points(scan)
+                if pts is None:
+                    continue
+                frame["points"] = pts
+            else:
+                frame.update(
+                    {
+                        "angle_min": scan.angle_min,
+                        "angle_increment": scan.angle_increment,
+                        "range_max": scan.range_max,
+                        "ranges": [r if math.isfinite(r) else None for r in scan.ranges],
+                    }
+                )
+            self.send(frame)
             reply = json.loads(self.proc.stdout.readline())
             # How old the scan is once the brain has answered (s).
             lag = self.get_clock().now().nanoseconds * 1e-9 - t
             self.lags.append(lag)
+            self.seen.append(len(reply.get("tracks", [])))
             if len(self.lags) == 200:
                 self.lags.sort()
                 self.get_logger().info(
-                    f"scan to answer: median {self.lags[100]:.3f} s, 95th {self.lags[190]:.3f} s"
+                    f"scan to answer: median {self.lags[100]:.3f} s, 95th {self.lags[190]:.3f} s;"
+                    f" people tracked: {sum(self.seen) / len(self.seen):.1f} a frame"
                 )
-                self.lags = []
+                self.lags, self.seen = [], []
             if want_plan:
                 last_plan = t
                 with self.lock:

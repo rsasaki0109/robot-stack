@@ -19,7 +19,8 @@ collision is any moment closer than 0.5 m.
 
 `NAV2_HOLONOMIC=1` lets the base also move sideways (`linear.y`);
 `NAV2_UNITREE=1` speaks a Go2's interface (sport requests, sportmodestate);
-`NAV2_CLOUD=1` gives the laser as a point cloud on `utlidar/cloud`;
+`NAV2_CLOUD=1` gives the laser as a point cloud on `utlidar/cloud`
+(`NAV2_CLOUD=3d`: people and walls 1.2 m tall);
 `NAV2_NO_MAP=1` leaves `/map` and `map` -> `odom` to a SLAM node;
 `NAV2_WATCH=1` lets the people walk the second before the start while the
 robot waits (the export's "before"); `NAV2_INITIALPOSE=1` tells a
@@ -82,8 +83,11 @@ if UNITREE:
 
     HOLONOMIC = True
 # NAV2_CLOUD=1: the laser comes out as a point cloud on utlidar/cloud (frame
-# utlidar_lidar), as a Go2's lidar's does, not as /scan.
-CLOUD = os.environ.get("NAV2_CLOUD") == "1"
+# utlidar_lidar), as a Go2's lidar's does, not as /scan; NAV2_CLOUD=3d: the
+# same with people and walls 1.2 m tall (points from -0.1 to 1.1 m), for a
+# detector that looks for bodies standing up.
+CLOUD = os.environ.get("NAV2_CLOUD") in ("1", "3d")
+CLOUD_Z = (-0.1, 0.3, 0.7, 1.1) if os.environ.get("NAV2_CLOUD") == "3d" else (-0.1, 0.0, 0.1)
 # NAV2_NO_MAP=1: no /map and no map -> odom, for a SLAM node to make them.
 NO_MAP = os.environ.get("NAV2_NO_MAP") == "1"
 # NAV2_INITIALPOSE=1: after placing the robot at a crossing's start, tell a
@@ -314,7 +318,7 @@ class Sim(Node):
         a = np.linspace(-math.pi, math.pi, BEAMS, endpoint=False)
         hit = ranges < RANGE_MAX - 1e-6
         r, a = ranges[hit], a[hit]
-        pts = [np.stack([r * np.cos(a), r * np.sin(a), np.full_like(r, z)], axis=1) for z in (-0.1, 0.0, 0.1)]
+        pts = [np.stack([r * np.cos(a), r * np.sin(a), np.full_like(r, z)], axis=1) for z in CLOUD_Z]
         pts = np.concatenate(pts).astype(np.float32)
         c = PointCloud2()
         c.header.stamp = stamp(t)

@@ -612,6 +612,18 @@ given (`slam:=false`), the whole launch ran the 197 crossings
 4.6 %, the same as the bridge alone (2 against 4, p = 0.69), and against
 Nav2 DWB 49 against 4 (p = 7e-11).
 
+The brain can also take the cloud itself instead of the scan
+(`points:=true`). `brain_node.py` moves each cloud into `base_link`, cuts
+it to -0.2..1.4 m and thins it to 5 cm, and `nav_brain` finds people as
+clusters of points standing up, as on CrowdBot's lidar. On the simulator's
+lidar with people and walls 1.2 m tall (`NAV2_CLOUD=3d`), the 197 crossings
+([outcomes](results/thor_crossing_16_ros2_brain_go2_points.jsonl)) had
+5.1 % collisions, against 4.6 % on the scan (5 against 4, p = 1) and Nav2
+DWB 48 against 4 (p = 1e-10). The point detector tracked 4 people a frame
+where the scan's tracked 9, and the crossings came out the same. In a
+crowd, add
+`--gate 0.5 --accel 0.3 --confirm 3` to `brain_args`.
+
 With SLAM mapping as it goes (`NAV2_NO_MAP=1`), the robot set off and then
 stopped: people who stand still for a while are mapped as walls, and among
 them there was no plan. So, as with Nav2, map the place first while it is
