@@ -120,7 +120,7 @@ def drive(mode, out, people=False, corners=False):
     def on_people(msg):
         if dump is not None:
             dump.write(json.dumps({"t": round(sim_now(), 2), "robot": where_yaw(), "truth": truth["people"],
-                                   "cmd": cmd["in"], "out": cmd["out"],
+                                   "cmd": cmd["in"], "out": cmd["out"], "plan": cmd["plan"],
                                    "tracks": [(round(p.position.x, 2), round(p.position.y, 2)) for p in msg.poses]}) + "\n")
         people["frames"] += 1
         people["seen"] += [(round(p.position.x, 1), round(p.position.y, 1)) for p in msg.poses]
@@ -128,8 +128,13 @@ def drive(mode, out, people=False, corners=False):
     nav.create_subscription(PoseArray, "/people", on_people, 10)
     # What the navigator asked for and what reached the base (they differ
     # when a collision monitor sits between them): (vx, wz).
-    cmd = {"in": None, "out": None}
+    cmd = {"in": None, "out": None, "plan": None}
     from geometry_msgs.msg import Twist
+    from nav_msgs.msg import Path
+
+    # The brain's plan, 0.1 s a point: [[x, y]].
+    nav.create_subscription(Path, "/plan", lambda m: cmd.__setitem__(
+        "plan", [(round(q.pose.position.x, 2), round(q.pose.position.y, 2)) for q in m.poses]), 10)
 
     def on_cmd(key):
         return lambda m: cmd.__setitem__(key, (round(m.linear.x, 3), round(m.angular.z, 3)))
