@@ -1,0 +1,15 @@
+{"mode": "nav2", "goal": [1.8, 0.5, 0.0], "result": "SUCCEEDED", "time_s": 16.85, "length_m": 4.34, "off_m": 0.232, "nearest_m": 0.337, "wall_s": 16.9}
+{"mode": "nav2", "goal": [0.5, 1.8, 1.57], "result": "SUCCEEDED", "time_s": 9.45, "length_m": 2.25, "off_m": 0.053, "nearest_m": 0.35, "wall_s": 9.4}
+{"mode": "nav2", "goal": [-0.5, -1.8, -1.57], "result": "SUCCEEDED", "time_s": 19.46, "length_m": 4.73, "off_m": 0.183, "nearest_m": 0.362, "wall_s": 19.5}
+{"mode": "nav2", "goal": [-1.8, 0.5, 3.14], "result": "SUCCEEDED", "time_s": 13.51, "length_m": 3.45, "off_m": 0.123, "nearest_m": 0.352, "wall_s": 13.5}
+{"mode": "nav2", "goal": [0.55, -0.55, 0.0], "result": "SUCCEEDED", "time_s": 10.87, "length_m": 3.28, "off_m": 0.223, "nearest_m": 0.333, "wall_s": 10.9}
+{"mode": "brain", "goal": [1.8, 0.5, 0.0], "result": "SUCCEEDED", "time_s": 11.48, "length_m": 4.53, "off_m": 0.149, "nearest_m": 0.277, "wall_s": 11.5}
+{"mode": "brain", "goal": [0.5, 1.8, 1.57], "result": "SUCCEEDED", "time_s": 9.31, "length_m": 2.73, "off_m": 0.121, "nearest_m": 0.258, "wall_s": 9.3}
+{"mode": "brain", "goal": [-0.5, -1.8, -1.57], "result": "SUCCEEDED", "time_s": 30.38, "length_m": 7.8, "off_m": 0.156, "nearest_m": 0.193, "wall_s": 30.4}
+{"mode": "brain", "goal": [-1.8, 0.5, 3.14], "result": "SUCCEEDED", "time_s": 25.0, "length_m": 4.51, "off_m": 0.096, "nearest_m": 0.158, "wall_s": 25.0}
+{"mode": "brain", "goal": [0.55, -0.55, 0.0], "result": "SUCCEEDED", "time_s": 10.53, "length_m": 3.03, "off_m": 0.22, "nearest_m": 0.207, "wall_s": 10.5}
+{"mode": "brain", "goal": [1.8, 0.5, 0.0], "result": "SUCCEEDED", "time_s": 11.46, "length_m": 4.5, "off_m": 0.156, "nearest_m": 0.344, "wall_s": 11.4}
+{"mode": "brain", "goal": [0.5, 1.8, 1.57], "result": "SUCCEEDED", "time_s": 20.63, "length_m": 5.91, "off_m": 0.144, "nearest_m": 0.205, "wall_s": 20.6}
+{"mode": "brain", "goal": [-0.5, -1.8, -1.57], "result": "SUCCEEDED", "time_s": 16.01, "length_m": 4.79, "off_m": 0.148, "nearest_m": 0.246, "wall_s": 16.0}
+{"mode": "brain", "goal": [-1.8, 0.5, 3.14], "result": "SUCCEEDED", "time_s": 11.89, "length_m": 3.8, "off_m": 0.153, "nearest_m": 0.239, "wall_s": 11.9}
+{"mode": "brain", "goal": [0.55, -0.55, 0.0], "result": "SUCCEEDED", "time_s": 10.92, "length_m": 3.72, "off_m": 0.246, "nearest_m": 0.265, "wall_s": 10.9}

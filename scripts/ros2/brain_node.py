@@ -34,6 +34,16 @@ Go2), straight in the body frame.
     python3 scripts/ros2/brain_node.py --ros-args -p use_sim_time:=true \\
         -p brain:=target/release/examples/nav_brain -p brain_args:="--limits 1,0,0,1.5"
 
+Nav2's actions: `navigate_to_pose` and `navigate_through_poses` (the
+brain plans and follows), `compute_path_to_pose` (the brain's path, around
+where people will be, without changing what the robot does),
+`follow_path` (follows the given path at up to `max_speed`, no planning
+meanwhile; FAILED_TO_MAKE_PROGRESS after 10 s without 0.1 m), and the
+behaviours `spin`, `backup` and `drive_on_heading` (open loop on the
+pose: no collision check of their own, so put Nav2's collision_monitor in
+front of the robot; TIMEOUT past `time_allowance`, none if it is 0). A new
+goal of any kind ends the one under way.
+
 Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
@@ -67,7 +77,15 @@ import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
 from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist, TwistStamped
-from nav2_msgs.action import ComputePathToPose, NavigateThroughPoses, NavigateToPose
+from nav2_msgs.action import (
+    BackUp,
+    ComputePathToPose,
+    DriveOnHeading,
+    FollowPath,
+    NavigateThroughPoses,
+    NavigateToPose,
+    Spin,
+)
 from nav2_msgs.msg import CostmapFilterInfo
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
@@ -164,6 +182,9 @@ class Brain(LifecycleNode):
         self.lags = []
         self.seen = []  # people tracked, per frame
         self.last_plan_error = None  # why the last plan failed, if it did
+        self.following = False  # following a given path (FollowPath), not planning
+        self.behaviour = None  # (vx, vy, wz) a behaviour (Spin, BackUp...) commands
+        self.path_requests = []  # ComputePathToPose requests for the brain
 
         group = ReentrantCallbackGroup()
         latched = QoSProfile(
@@ -195,6 +216,11 @@ class Brain(LifecycleNode):
         for action, name, run in (
             (NavigateToPose, "navigate_to_pose", self.navigate),
             (NavigateThroughPoses, "navigate_through_poses", self.navigate_through),
+            (ComputePathToPose, "compute_path_to_pose", self.compute_path),
+            (FollowPath, "follow_path", self.follow_path),
+            (Spin, "spin", self.spin),
+            (BackUp, "backup", lambda h: self.drive_straight(h, BackUp, -1.0)),
+            (DriveOnHeading, "drive_on_heading", lambda h: self.drive_straight(h, DriveOnHeading, 1.0)),
         ):
             ActionServer(
                 self,
@@ -388,6 +414,8 @@ class Brain(LifecycleNode):
             self.task += 1
             self.goal_set_at = self.plan_ok_at = now
             self.last_plan_error = None
+            self.following = False
+            self.behaviour = None
             return self.task
 
     def pose(self, stamp=None):
@@ -476,14 +504,24 @@ class Brain(LifecycleNode):
                 if math.hypot(vx, vy) > 2.0 * self.max_speed:
                     vx, vy = 0.0, 0.0
             last_pose, last_scan_prev = (x, y), t
-            want_plan = goal is not None and t - last_plan >= self.replan_s - 1e-6
+            with self.lock:
+                following = self.following
+                request = self.path_requests.pop(0) if self.path_requests else None
+            want_plan = goal is not None and not following and t - last_plan >= self.replan_s - 1e-6
             frame = {"t": t, "x": x, "y": y, "yaw": yaw, "vx": vx, "vy": vy, "plan": want_plan}
+            if request is not None:
+                frame["path_to"] = request["to"]
+                if request["from"] is not None:
+                    frame["path_from"] = request["from"]
             cap = self.speed_cap(x, y)
             if cap is not None:
                 frame["max_speed"] = cap
             if self.cloud_topic:
                 pts = self.points(scan)
                 if pts is None:
+                    if request is not None:
+                        with self.lock:
+                            self.path_requests.insert(0, request)
                     continue
                 frame["points"] = pts
             else:
@@ -497,6 +535,9 @@ class Brain(LifecycleNode):
                 )
             send(frame)
             reply = json.loads(proc.stdout.readline())
+            if request is not None:
+                request["reply"] = reply
+                request["done"].set()
             # How old the scan is once the brain has answered (s).
             lag = self.get_clock().now().nanoseconds * 1e-9 - t
             self.lags.append(lag)
@@ -521,7 +562,7 @@ class Brain(LifecycleNode):
             if want_plan:
                 last_plan = t
                 with self.lock:
-                    if self.goal == goal:
+                    if self.goal == goal and not self.following:
                         self.plan = reply.get("plan", [])
                 self.publish_path(reply.get("plan", []), scan.header.stamp)
 
@@ -584,6 +625,11 @@ class Brain(LifecycleNode):
 
     def control(self):
         if not self.active:
+            return
+        with self.lock:
+            behaviour = self.behaviour
+        if behaviour is not None:
+            self.publish_cmd(*behaviour)
             return
         cmd = Twist()
         with self.lock:
@@ -719,6 +765,225 @@ class Brain(LifecycleNode):
                     handle.succeed()
                     return result
         return result
+
+
+    # --- Nav2's planner, controller and behaviour servers ------------------
+
+    def now_s(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def path_msg(self, points, stamp=None):
+        path = Path()
+        path.header.frame_id = self.map_frame
+        path.header.stamp = stamp or self.get_clock().now().to_msg()
+        for k, (_, x, y) in enumerate(points):
+            ps = PoseStamped()
+            ps.header = path.header
+            ps.pose.position.x, ps.pose.position.y = float(x), float(y)
+            # Facing the way the path goes (the last pose as the one before).
+            j = min(k + 1, len(points) - 1)
+            i = j - 1 if j > 0 else 0
+            yaw = math.atan2(points[j][2] - points[i][2], points[j][1] - points[i][1]) if j > i else 0.0
+            ps.pose.orientation.z, ps.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+            path.poses.append(ps)
+        return path
+
+    def compute_path(self, handle):
+        """ComputePathToPose: the brain's path from the robot (or `start`,
+        with `use_start`) to `goal`, around where people will be, without
+        changing what the robot is doing."""
+        req = handle.request
+        result = ComputePathToPose.Result()
+        goal = self.in_map(req.goal)
+        start = self.in_map(req.start) if req.use_start else None
+        if goal is None or (req.use_start and start is None):
+            result.error_code, result.error_msg = E.TF_ERROR, "no transform to the map frame"
+            handle.abort()
+            return result
+        request = {"to": list(goal[:2]), "from": None if start is None else list(start[:2]), "done": threading.Event()}
+        with self.lock:
+            self.path_requests.append(request)
+        t0 = time.monotonic()
+        while not request["done"].wait(0.05):
+            if not rclpy.ok() or not self.active or time.monotonic() - t0 > 10.0:
+                with self.lock:
+                    if request in self.path_requests:
+                        self.path_requests.remove(request)
+                result.error_code, result.error_msg = E.TIMEOUT, "the brain did not answer (no scan?)"
+                handle.abort()
+                return result
+        reply = request["reply"]
+        result.planning_time = duration(reply.get("path_ms", 0.0) * 1e-3)
+        if reply.get("path_error"):
+            error = reply["path_error"]
+            result.error_code = next((c for k, c in PLAN_ERRORS if k in error), E.NO_VALID_PATH)
+            result.error_msg = error
+            handle.abort()
+            return result
+        result.path = self.path_msg(reply["path"])
+        handle.succeed()
+        return result
+
+    def follow_path(self, handle):
+        """FollowPath: follow the given path at up to `max_speed` (speed
+        zones and the collision monitor still apply), ending at its last
+        pose and heading; no planning around people meanwhile."""
+        F = FollowPath.Result
+        result = FollowPath.Result()
+        poses = [self.in_map(p) for p in handle.request.path.poses]
+        if not poses or any(p is None for p in poses):
+            result.error_code = F.INVALID_PATH if not poses else F.TF_ERROR
+            result.error_msg = "empty path" if not poses else "no transform to the map frame"
+            handle.abort()
+            return result
+        pose = self.pose()
+        if pose is None:
+            result.error_code, result.error_msg = F.TF_ERROR, "no robot pose"
+            handle.abort()
+            return result
+        # Timed at full speed from where the robot is, along the path.
+        t = self.now_s()
+        timed, prev = [], (pose[0], pose[1])
+        for x, y, _ in poses:
+            t += math.hypot(x - prev[0], y - prev[1]) / max(self.max_speed, 1e-6)
+            timed.append([t, x, y])
+            prev = (x, y)
+        gx, gy, gyaw = poses[-1]
+        task = self.set_goal((gx, gy), gyaw)
+        with self.lock:
+            self.following = True
+            self.plan = timed
+        self.publish_path(timed, self.get_clock().now().to_msg())
+        feedback = FollowPath.Feedback()
+        progress_at, progress_pose = self.now_s(), pose
+        while rclpy.ok():
+            time.sleep(0.02)
+            with self.lock:
+                stale = self.task != task
+            if handle.is_cancel_requested:
+                if not stale:
+                    self.set_goal(None)
+                handle.canceled()
+                return result
+            if stale or not self.active:
+                handle.abort()
+                return result
+            pose = self.pose()
+            if pose is None:
+                continue
+            d = math.hypot(gx - pose[0], gy - pose[1])
+            with self.lock:
+                bx, by = self.twist
+            feedback.distance_to_goal, feedback.speed = float(d), float(math.hypot(bx, by))
+            handle.publish_feedback(feedback)
+            yaw_ok = not self.use_goal_yaw or abs(wrap(gyaw - pose[2])) <= self.yaw_tol
+            if d <= self.goal_tol and yaw_ok:
+                self.set_goal(None)
+                handle.succeed()
+                return result
+            # Progress: 0.1 m (or a turn at the end) every 10 s.
+            if math.hypot(pose[0] - progress_pose[0], pose[1] - progress_pose[1]) > 0.1 or d <= self.goal_tol:
+                progress_at, progress_pose = self.now_s(), pose
+            elif self.now_s() - progress_at > 10.0:
+                self.set_goal(None)
+                result.error_code, result.error_msg = F.FAILED_TO_MAKE_PROGRESS, "no progress for 10 s"
+                handle.abort()
+                return result
+        return result
+
+    def run_behaviour(self, handle, action, cmd, done, progress, allowance):
+        """Command `cmd` until `done(pose)` or `allowance` s, with
+        `progress(pose)` as feedback; Nav2's behaviour result."""
+        result = action.Result()
+        codes = action.Result
+        start = self.pose()
+        if start is None:
+            result.error_code, result.error_msg = codes.TF_ERROR, "no robot pose"
+            handle.abort()
+            return result
+        task = self.set_goal(None)
+        with self.lock:
+            self.behaviour = cmd
+        t0 = self.now_s()
+        feedback = action.Feedback()
+        try:
+            while rclpy.ok():
+                time.sleep(0.02)
+                with self.lock:
+                    stale = self.task != task
+                elapsed = self.now_s() - t0
+                result.total_elapsed_time = duration(elapsed)
+                if handle.is_cancel_requested:
+                    handle.canceled()
+                    return result
+                if stale or not self.active:
+                    handle.abort()
+                    return result
+                pose = self.pose()
+                if pose is None:
+                    continue
+                travelled = progress(start, pose)
+                if action is Spin:
+                    feedback.angular_distance_traveled = float(travelled)
+                else:
+                    feedback.distance_traveled = float(travelled)
+                handle.publish_feedback(feedback)
+                if done(start, pose):
+                    handle.succeed()
+                    return result
+                if allowance > 0.0 and elapsed > allowance:
+                    result.error_code, result.error_msg = codes.TIMEOUT, "time allowance exceeded"
+                    handle.abort()
+                    return result
+            return result
+        finally:
+            with self.lock:
+                if self.task == task:
+                    self.behaviour = None
+            self.publish_cmd(0.0, 0.0, 0.0)
+
+    def spin(self, handle):
+        """Spin: turn in place by `target_yaw` (rad, signed)."""
+        target = float(handle.request.target_yaw)
+        allowance = handle.request.time_allowance.sec + handle.request.time_allowance.nanosec * 1e-9
+        turned = {"last": None, "sum": 0.0}
+
+        def progress(start, pose):
+            last = turned["last"] if turned["last"] is not None else start[2]
+            turned["sum"] += wrap(pose[2] - last)
+            turned["last"] = pose[2]
+            return abs(turned["sum"])
+
+        def done(start, pose):
+            return abs(turned["sum"]) >= abs(target) - 0.02
+
+        sign = 1.0 if target >= 0.0 else -1.0
+        cmd = (0.0, 0.0, sign * min(self.max_turn, 1.0))
+        return self.run_behaviour(handle, Spin, cmd, done, progress, allowance)
+
+    def drive_straight(self, handle, action, direction):
+        """BackUp / DriveOnHeading: drive straight (back or ahead) by
+        `target.x` m at `speed`."""
+        req = handle.request
+        dist = abs(req.target.x)
+        speed = min(abs(req.speed), self.max_speed)
+        allowance = req.time_allowance.sec + req.time_allowance.nanosec * 1e-9
+        if dist <= 0.0 or speed <= 0.0 or (action is DriveOnHeading and (req.target.x < 0) != (req.speed < 0)):
+            result = action.Result()
+            result.error_code = action.Result.INVALID_INPUT
+            result.error_msg = "distance and speed must be non-zero (and of one sign)"
+            handle.abort()
+            return result
+        if action is DriveOnHeading and req.target.x < 0:
+            direction = -1.0
+
+        def progress(start, pose):
+            return math.hypot(pose[0] - start[0], pose[1] - start[1])
+
+        def done(start, pose):
+            return progress(start, pose) >= dist
+
+        return self.run_behaviour(handle, action, (direction * speed, 0.0, 0.0), done, progress, allowance)
 
 
 def main():

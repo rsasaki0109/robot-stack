@@ -19,7 +19,10 @@ Nav2's `waypoint_follower`) and then, through Nav2's unmodified
    NavigateToPose goals): SUCCEEDED, no waypoint missed;
 7. a goal inside a wall: FAILED, with ComputePathToPose's GOAL_OCCUPIED;
 8. the lifecycle manager pauses the navigation: a goal is rejected; it
-   resumes it: a goal succeeds;
+   resumes it: a goal succeeds; then Nav2's other servers: `getPath`
+   (ComputePathToPose, and GOAL_OCCUPIED into a wall), `followPath` along
+   that path, `spin`, `backup`, `driveOnHeading`, and a spin past its time
+   allowance (TIMEOUT);
 9. an obstacle appears 0.45 m in front of the moving robot: Nav2's
    collision_monitor, between the brain (`cmd_vel_topic:=cmd_vel_smoothed`)
    and the robot, stops it, and the goal is still reached once it is gone;
@@ -219,7 +222,7 @@ def checks(lines):
     import rclpy
     from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist
     from lifecycle_msgs.srv import GetState
-    from nav2_msgs.action import ComputePathToPose
+    from nav2_msgs.action import ComputePathToPose, Spin
     from nav2_msgs.srv import ManageLifecycleNodes
     from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
     from nav_msgs.msg import Odometry
@@ -385,6 +388,57 @@ def checks(lines):
     nav.goToPose(pose(0.0, 0.0, 0.0))
     result, _ = wait_task()
     check("resumed: a goal succeeds", resumed and result == TaskResult.SUCCEEDED, f"resume {resumed}, {result}")
+
+    # 8b. Nav2's planner, controller and behaviour servers, from (0, 0).
+    goal = (-2.0, -2.0)
+    t0 = time.time()
+    path = nav.getPath(PoseStamped(), pose(*goal), use_start=False)
+    n = 0 if path is None else len(path.poses)
+    ends = math.inf if not n else math.hypot(path.poses[-1].pose.position.x - goal[0], path.poses[-1].pose.position.y - goal[1])
+    starts = math.inf if not n else math.hypot(path.poses[0].pose.position.x - odom["x"], path.poses[0].pose.position.y - odom["y"])
+    check("getPath (ComputePathToPose): a path from the robot to the goal",
+          n > 1 and ends <= 0.25 and starts <= 0.3,
+          f"{n} poses, starts {starts:.2f} m from the robot, ends {ends:.2f} m from the goal, {time.time() - t0:.1f} s")
+    r = nav._getPathImpl(PoseStamped(), pose(-6.0, -7.0), use_start=False)
+    check("getPath into a wall: GOAL_OCCUPIED", r is not None and r.error_code == ComputePathToPose.Result.GOAL_OCCUPIED,
+          "no result" if r is None else f"error {r.error_code} '{r.error_msg}'")
+    if path is not None:
+        nav.followPath(path)
+        result, feedback = wait_task()
+        d = math.hypot(odom["x"] - goal[0], odom["y"] - goal[1])
+        check("followPath (FollowPath): follows it to its end, with feedback",
+              result == TaskResult.SUCCEEDED and d <= 0.25 and len(feedback) > 0,
+              f"{result}, {d:.2f} m off, {len(feedback)} feedback")
+    else:
+        check("followPath (FollowPath): follows it to its end, with feedback", False, "no path to follow")
+    spin_for(1.0)
+    yaw0 = odom["yaw"]
+    nav.spin(spin_dist=1.57, time_allowance=15)
+    result, _ = wait_task(30.0)
+    spin_for(1.0)
+    turned = wrap(odom["yaw"] - yaw0)
+    check("spin 90 deg: SUCCEEDED, turned that much", result == TaskResult.SUCCEEDED and abs(turned - 1.57) <= 0.15,
+          f"{result}, turned {math.degrees(turned):.0f} deg")
+    x0, y0, yaw0 = odom["x"], odom["y"], odom["yaw"]
+    nav.backup(backup_dist=0.3, backup_speed=0.15, time_allowance=15)
+    result, _ = wait_task(30.0)
+    spin_for(1.0)
+    along = (odom["x"] - x0) * math.cos(yaw0) + (odom["y"] - y0) * math.sin(yaw0)
+    check("backup 0.3 m: SUCCEEDED, backed up that far", result == TaskResult.SUCCEEDED and -0.4 <= along <= -0.28,
+          f"{result}, moved {along:+.2f} m along its heading")
+    x0, y0, yaw0 = odom["x"], odom["y"], odom["yaw"]
+    nav.driveOnHeading(dist=0.3, speed=0.15, time_allowance=15)
+    result, _ = wait_task(30.0)
+    spin_for(1.0)
+    along = (odom["x"] - x0) * math.cos(yaw0) + (odom["y"] - y0) * math.sin(yaw0)
+    check("driveOnHeading 0.3 m: SUCCEEDED, drove that far", result == TaskResult.SUCCEEDED and 0.28 <= along <= 0.4,
+          f"{result}, moved {along:+.2f} m along its heading")
+    nav.spin(spin_dist=6.0, time_allowance=1)
+    result, _ = wait_task(30.0)
+    r = nav.result_future.result().result
+    check("spin past its time allowance: FAILED with TIMEOUT", result == TaskResult.FAILED and r.error_code == Spin.Result.TIMEOUT,
+          f"{result}, error {r.error_code} '{r.error_msg}'")
+    spin_for(1.0)
 
     # 9. Something appears 0.7 m ahead (its near side 0.45 m, inside the
     # monitor's stop zone, which reaches 0.5 m) of the moving robot.

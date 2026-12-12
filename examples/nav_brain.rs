@@ -19,7 +19,11 @@
 //!     vy]]` (map frame) plans around these people instead of the
 //!     brain's own tracks, e.g. a dataset's reference tracks.
 //!     `"max_speed": m/s` lowers the speed (and the `--limits`) for this
-//!     frame's plan, e.g. in a speed zone.
+//!     frame's plan, e.g. in a speed zone. `"path_to": [x, y]` (and
+//!     `"path_from": [x, y]`, else from the robot) asks for a path on its
+//!     own, whatever the goal: all of it comes back in `"path"`
+//!     (`[[t, x, y]]`, empty with `path_error` when there is none), with
+//!     `path_ms`.
 //! - **Brain:** the scan is resampled to 360 beams in the map frame;
 //!   beams that end 0.2 m short of the map's walls are people, clustered
 //!   and tracked (`support/sense.rs`, `robot-perception`'s
@@ -49,8 +53,11 @@
 //!   down to `--split-link M`, 0.075; on CrowdBot with `--person-points
 //!   20` it finds a third to twice as many people at the same precision), and
 //!   the planner's `--expansions N` (60000: cells it may expand before it
-//!   gives up) and `--hard-expansions N` (off: as many for the search
-//!   that rejects risk, before the least-risk one). On real lidar in a crowd `--gate 0.5
+//!   gives up), `--hard-expansions N` (off: as many for the search
+//!   that rejects risk, before the least-risk one) and `--plan-budget-ms
+//!   MS` (off: the longest a plan may take; out of time or expansions it
+//!   answers with the plan as far as it got toward the goal, with
+//!   `"plan_partial": true`, instead of none). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -203,6 +210,7 @@ struct Options {
     confirm: u32,
     expansions: usize,
     hard_expansions: usize,
+    plan_budget_ms: f64,
     detect: Detect,
 }
 
@@ -239,6 +247,7 @@ impl Options {
             confirm: flag("--confirm", 2.0) as u32,
             expansions: flag("--expansions", 60_000.0) as usize,
             hard_expansions: flag("--hard-expansions", 0.0) as usize,
+            plan_budget_ms: flag("--plan-budget-ms", 0.0),
             detect: Detect {
                 min_points: flag("--person-points", 10.0) as usize,
                 min_height_m: flag("--person-height", 0.6),
@@ -475,6 +484,7 @@ fn plan(
     let hard = SpaceTimeAstar {
         max_expansions: hard_expansions,
         fallback_risk_weight_s: 0.0,
+        partial_on_budget: false,
         ..*planner
     };
     match hard.plan_from_pose(problem, vel, yaw) {
@@ -495,6 +505,101 @@ fn sample(tr: &Trajectory3, t: f64) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// `[x, y]` as a point in the plane.
+fn point(v: &serde_json::Value) -> Option<DVec3> {
+    let a = v.as_array()?;
+    Some(DVec3::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?, 0.0))
+}
+
+/// `planner` with its body limits no faster than `speed` (m/s).
+fn capped_planner(planner: &SpaceTimeAstar, speed: f64) -> SpaceTimeAstar {
+    SpaceTimeAstar {
+        body_limits: planner.body_limits.map(|b| BodyLimits {
+            forward_mps: b.forward_mps.min(speed),
+            sideways_mps: b.sideways_mps.min(speed),
+            backward_mps: b.backward_mps.min(speed),
+            ..b
+        }),
+        ..*planner
+    }
+}
+
+/// Confirmed and lost tracks as `[x, y, vx, vy]`.
+fn tracks(snapshots: &[Track3DSnapshot]) -> Vec<[f64; 4]> {
+    snapshots
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.lifecycle,
+                TrackLifecycleState::Confirmed | TrackLifecycleState::Lost
+            )
+        })
+        .map(|s| [s.position[0], s.position[1], s.velocity[0], s.velocity[1]])
+        .collect()
+}
+
+/// The plan to the goal into `reply`: `plan` (sampled), `plan_partial`
+/// when the budget ran out short of the goal, `plan_error`, `plan_ms`.
+fn reply_plan(
+    reply: &mut serde_json::Value,
+    planner: &SpaceTimeAstar,
+    hard_expansions: usize,
+    problem: &NavProblem,
+    vel: DVec3,
+    yaw: f64,
+) {
+    let started = std::time::Instant::now();
+    match plan(planner, hard_expansions, problem, vel, yaw) {
+        Ok(tr) => {
+            reply["plan"] = serde_json::json!(sample(&tr, problem.start_t_s));
+            // Out of budget: a start toward the goal, not all the way.
+            let end = tr.end_position_m().unwrap_or(problem.start_m);
+            if !problem.at_goal(end) {
+                reply["plan_partial"] = serde_json::json!(true);
+            }
+        }
+        Err(e) => {
+            reply["plan"] = serde_json::json!([]);
+            reply["plan_error"] = serde_json::json!(e.to_string());
+        }
+    }
+    reply["plan_ms"] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
+}
+
+/// A path asked for on its own (Nav2's ComputePathToPose) into `reply`:
+/// all of it as `path`, or `path_error`, and `path_ms`; from the robot
+/// (as it moves) unless `from_given`; the goal stays as it is.
+fn reply_path(
+    reply: &mut serde_json::Value,
+    planner: &SpaceTimeAstar,
+    hard_expansions: usize,
+    problem: &NavProblem,
+    from_given: bool,
+    vel: DVec3,
+    yaw: f64,
+) {
+    let started = std::time::Instant::now();
+    let found = if from_given {
+        planner.plan(problem)
+    } else {
+        plan(planner, hard_expansions, problem, vel, yaw)
+    };
+    match found {
+        Ok(tr) => {
+            reply["path"] = serde_json::json!(tr
+                .waypoints
+                .iter()
+                .map(|w| [w.t_s, w.position_m.x, w.position_m.y])
+                .collect::<Vec<_>>());
+        }
+        Err(e) => {
+            reply["path"] = serde_json::json!([]);
+            reply["path_error"] = serde_json::json!(e.to_string());
+        }
+    }
+    reply["path_ms"] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Options {
@@ -510,6 +615,7 @@ fn main() {
         confirm,
         expansions,
         hard_expansions,
+        plan_budget_ms,
         detect,
     } = Options::parse(&args);
     let laser = Laser {
@@ -531,6 +637,8 @@ fn main() {
         fallback_risk_weight_s: 50.0,
         response_s: response,
         body_limits,
+        max_search_s: plan_budget_ms * 1e-3,
+        partial_on_budget: plan_budget_ms > 0.0,
         ..SpaceTimeAstar::default()
     };
     let config = TrackForecastConfig {
@@ -575,65 +683,67 @@ fn main() {
         } else {
             senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
         }
-        let mut reply = serde_json::json!({
-            // The tracks the forecast is made of (not tentative ones).
-            "tracks": senses
-                .snapshots
-                .iter()
-                .filter(|s| matches!(s.lifecycle, TrackLifecycleState::Confirmed | TrackLifecycleState::Lost))
-                .map(|s| [s.position[0], s.position[1], s.velocity[0], s.velocity[1]])
-                .collect::<Vec<_>>(),
+        // The tracks the forecast is made of (not tentative ones).
+        let mut reply = serde_json::json!({ "tracks": tracks(&senses.snapshots) });
+        // A speed limit for this frame's plans (a speed zone the robot is in).
+        let speed = v["max_speed"]
+            .as_f64()
+            .filter(|c| *c > 0.0)
+            .map_or(speed, |c| c.min(speed));
+        let planner = capped_planner(&planner, speed);
+        let path_to = v.get("path_to").and_then(point);
+        let want_plan = v["plan"].as_bool().unwrap_or(false) && goal.is_some();
+        let forecast = (want_plan || path_to.is_some()).then(|| {
+            Arc::new(match v.get("people") {
+                Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
+                None => forecast_from_tracks(
+                    &capped(&senses.snapshots, max_person_speed),
+                    t,
+                    6.0,
+                    &config,
+                ),
+            })
         });
-        if let (true, Some(g)) = (v["plan"].as_bool().unwrap_or(false), goal) {
-            // A speed limit for this plan (a speed zone the robot is in).
-            let speed = v["max_speed"]
-                .as_f64()
-                .filter(|c| *c > 0.0)
-                .map_or(speed, |c| c.min(speed));
-            let planner = SpaceTimeAstar {
-                body_limits: body_limits.map(|b| BodyLimits {
-                    forward_mps: b.forward_mps.min(speed),
-                    sideways_mps: b.sideways_mps.min(speed),
-                    backward_mps: b.backward_mps.min(speed),
-                    ..b
-                }),
-                ..planner
-            };
-            let problem = NavProblem {
-                map: Arc::clone(&map.grid),
-                forecast: Arc::new(match v.get("people") {
-                    Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
-                    None => forecast_from_tracks(
-                        &capped(&senses.snapshots, max_person_speed),
-                        t,
-                        6.0,
-                        &config,
-                    ),
-                }),
-                start_m: map
-                    .free_near(o, radius, SNAP_M)
-                    .unwrap_or(DVec3::new(o.x, o.y, map.z)),
-                start_t_s: t,
-                goal_m: map
-                    .free_near(g, radius, SNAP_M)
-                    .unwrap_or(DVec3::new(g.x, g.y, map.z)),
-                goal_tolerance_m: 0.4,
-                robot_radius_m: radius,
-                limits: KinematicLimits {
-                    max_speed_mps: speed,
-                    max_vertical_speed_mps: 0.0,
-                },
-                risk_threshold: 0.05,
-            };
-            let started = std::time::Instant::now();
-            match plan(&planner, hard_expansions, &problem, vel, yaw) {
-                Ok(tr) => reply["plan"] = serde_json::json!(sample(&tr, t)),
-                Err(e) => {
-                    reply["plan"] = serde_json::json!([]);
-                    reply["plan_error"] = serde_json::json!(e.to_string());
-                }
-            }
-            reply["plan_ms"] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
+        let problem = |from: DVec3, to: DVec3| NavProblem {
+            map: Arc::clone(&map.grid),
+            forecast: Arc::clone(forecast.as_ref().expect("forecast")),
+            start_m: map
+                .free_near(from, radius, SNAP_M)
+                .unwrap_or(DVec3::new(from.x, from.y, map.z)),
+            start_t_s: t,
+            goal_m: map
+                .free_near(to, radius, SNAP_M)
+                .unwrap_or(DVec3::new(to.x, to.y, map.z)),
+            goal_tolerance_m: 0.4,
+            robot_radius_m: radius,
+            limits: KinematicLimits {
+                max_speed_mps: speed,
+                max_vertical_speed_mps: 0.0,
+            },
+            risk_threshold: 0.05,
+        };
+        if let (true, Some(g)) = (want_plan, goal) {
+            reply_plan(
+                &mut reply,
+                &planner,
+                hard_expansions,
+                &problem(o, g),
+                vel,
+                yaw,
+            );
+        }
+        if let Some(to) = path_to {
+            let from = v.get("path_from").and_then(point);
+            let problem = problem(from.unwrap_or(o), to);
+            reply_path(
+                &mut reply,
+                &planner,
+                hard_expansions,
+                &problem,
+                from.is_some(),
+                vel,
+                yaw,
+            );
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");

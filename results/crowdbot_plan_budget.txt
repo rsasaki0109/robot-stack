@@ -1,0 +1,63 @@
+# CrowdBot 1203 (seq a = 19-27-16, b = 19-29-35), standard flags --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3;
+# base: no budget; b200: --plan-budget-ms 200; split / sb200: the same with --split --person-points 20.
+# plan_ms per plan, and plans that failed (no plan).
+base   a  plans 163  median    79 ms  95th   911 ms  max  1215 ms  failed 10
+base   b  plans 214  median    28 ms  95th   271 ms  max   428 ms  failed 0
+b200   a  plans 163  median    85 ms  95th   201 ms  max   201 ms  failed 0
+b200   b  plans 214  median    28 ms  95th   201 ms  max   208 ms  failed 0
+sbase  a  plans 163  median    54 ms  95th  1014 ms  max  1193 ms  failed 16
+sbase  b  plans 214  median    39 ms  95th   323 ms  max   474 ms  failed 0
+sb200  a  plans 163  median    53 ms  95th   201 ms  max   202 ms  failed 0
+sb200  b  plans 214  median    38 ms  95th   201 ms  max   206 ms  failed 0
+
+## seq a
+within 0.5 m of a reference person within 1 s:
+  base       plan  16/152  10.5%  straight   3.3%  Qolo  2.0%  (plan against straight: 12 vs 1, p = 0.0034)
+  b200       plan  19/162  11.7%  straight   3.1%  Qolo  1.9%  (plan against straight: 15 vs 1, p = 0.00052)
+  paired on 152 plans: only base 0, only b200 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  base       plan  52/152  34.2%  straight  40.1%  Qolo  5.3%  (plan against straight: 15 vs 24, p = 0.2)
+  b200       plan  54/162  33.3%  straight  39.5%  Qolo  4.9%  (plan against straight: 17 vs 27, p = 0.17)
+  paired on 152 plans: only base 4, only b200 0, p = 0.12
+base: of 16 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 94 ms, 95th 923 ms, 17% over 0.4 s; 10 without a plan (no solution: expansion budget exhausted)
+b200: of 19 plans conflicting within 1 s, the brain tracked that person in 6
+  answer with a plan: median 100 ms, 95th 211 ms, 0% over 0.4 s; 0 without a plan
+within 0.5 m of a reference person within 1 s:
+  split      plan  16/146  11.0%  straight   3.4%  Qolo  2.1%  (plan against straight: 12 vs 1, p = 0.0034)
+  sb200      plan  18/162  11.1%  straight   3.1%  Qolo  1.9%  (plan against straight: 14 vs 1, p = 0.00098)
+  paired on 146 plans: only split 0, only sb200 1, p = 1
+within 0.5 m of a reference person within 3 s:
+  split      plan  45/146  30.8%  straight  38.4%  Qolo  5.5%  (plan against straight: 9 vs 20, p = 0.061)
+  sb200      plan  48/162  29.6%  straight  39.5%  Qolo  4.9%  (plan against straight: 12 vs 28, p = 0.017)
+  paired on 146 plans: only split 1, only sb200 0, p = 1
+split: of 16 plans conflicting within 1 s, the brain tracked that person in 11
+  answer with a plan: median 82 ms, 95th 1021 ms, 24% over 0.4 s; 16 without a plan (no solution: expansion budget exhausted)
+sb200: of 18 plans conflicting within 1 s, the brain tracked that person in 11
+  answer with a plan: median 81 ms, 95th 214 ms, 0% over 0.4 s; 0 without a plan
+
+## seq b
+within 0.5 m of a reference person within 1 s:
+  base       plan   5/214   2.3%  straight   2.8%  Qolo  0.0%  (plan against straight: 2 vs 3, p = 1)
+  b200       plan   5/214   2.3%  straight   2.8%  Qolo  0.0%  (plan against straight: 2 vs 3, p = 1)
+  paired on 214 plans: only base 0, only b200 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  base       plan  39/214  18.2%  straight  25.7%  Qolo  0.0%  (plan against straight: 3 vs 19, p = 0.00086)
+  b200       plan  39/214  18.2%  straight  25.7%  Qolo  0.0%  (plan against straight: 3 vs 19, p = 0.00086)
+  paired on 214 plans: only base 0, only b200 0, p = 1
+base: of 5 plans conflicting within 1 s, the brain tracked that person in 0
+  answer with a plan: median 46 ms, 95th 277 ms, 1% over 0.4 s; 0 without a plan
+b200: of 5 plans conflicting within 1 s, the brain tracked that person in 0
+  answer with a plan: median 46 ms, 95th 210 ms, 0% over 0.4 s; 0 without a plan
+within 0.5 m of a reference person within 1 s:
+  split      plan   3/214   1.4%  straight   2.8%  Qolo  0.0%  (plan against straight: 2 vs 5, p = 0.45)
+  sb200      plan   3/214   1.4%  straight   2.8%  Qolo  0.0%  (plan against straight: 2 vs 5, p = 0.45)
+  paired on 214 plans: only split 0, only sb200 0, p = 1
+within 0.5 m of a reference person within 3 s:
+  split      plan  30/214  14.0%  straight  25.7%  Qolo  0.0%  (plan against straight: 3 vs 28, p = 4.6e-06)
+  sb200      plan  30/214  14.0%  straight  25.7%  Qolo  0.0%  (plan against straight: 3 vs 28, p = 4.6e-06)
+  paired on 214 plans: only split 0, only sb200 0, p = 1
+split: of 3 plans conflicting within 1 s, the brain tracked that person in 2
+  answer with a plan: median 64 ms, 95th 329 ms, 2% over 0.4 s; 0 without a plan
+sb200: of 3 plans conflicting within 1 s, the brain tracked that person in 2
+  answer with a plan: median 65 ms, 95th 208 ms, 0% over 0.4 s; 0 without a plan

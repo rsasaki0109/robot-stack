@@ -526,7 +526,10 @@ would see from the recording robot's place, not ours.
 
 `scripts/ros2/brain_node.py` puts the same brain on ROS 2. It answers Nav2's
 own `NavigateToPose` and `NavigateThroughPoses` actions (and `/goal_pose`),
-so whatever sends goals to Nav2 can send them to it. It reads `/map`, `/scan`, `/odom` and TF
+the planner's `ComputePathToPose`, the controller's `FollowPath` and the
+behaviours `Spin`, `BackUp` and `DriveOnHeading`, so whatever drives Nav2
+(RViz's Nav2 panel, `BasicNavigator`, a behaviour tree's action nodes) can
+drive it. It reads `/map`, `/scan`, `/odom` and TF
 (`map` → `base_link`) and writes `/cmd_vel` and `/plan`. Behind it,
 `examples/nav_brain.rs` takes any occupancy grid and laser, tells people
 from the map's walls, tracks them, and plans in space and time around
@@ -556,7 +559,16 @@ unmodified `BasicNavigator` and `waypoint_follower` in an empty THÖR room:
 - `goThroughPoses`;
 - `followWaypoints`;
 - a goal in a wall (FAILED, GOAL_OCCUPIED);
-- pause and resume.
+- pause and resume;
+- `getPath` (ComputePathToPose: the brain's path, around where people will
+  be, without moving the robot; GOAL_OCCUPIED into a wall);
+- `followPath` along that path (FollowPath, with its feedback);
+- `spin` 90°, `backup` 0.3 m, `driveOnHeading` 0.3 m, each within a few
+  degrees or centimetres, and a spin past its time allowance (TIMEOUT).
+
+The behaviours drive blind, as Nav2's do without their own costmap check:
+put Nav2's `collision_monitor` in front of the robot (below) to stop them
+short of things.
 
 **Nav2's safety layer around it**, in the same run:
 - **Collision monitor.** Nav2's own `collision_monitor` sits between the
@@ -575,13 +587,44 @@ unmodified `BasicNavigator` and `waypoint_follower` in an empty THÖR room:
   enters at speed and slows within a control step. The brain also plans
   at that speed there.
 
-Not there yet: Nav2's planner and controller actions (`compute_path_to_pose`,
-`follow_path`), behaviours (`spin`, `backup`), costmap services, and
+Not there yet: costmap services, `compute_path_through_poses`, `wait` and
+`assisted_teleop`, a collision check of its own in the behaviours, and
 `navigate_through_poses` planning through all the poses at once (it goes
 to one after the other). The keep-out mask's lethal cells (100) are walls;
 lower values are ignored.
 
-In the simulator and on the crossings real Nav2 drove, on the 197 that do
+**A time budget.** `--plan-budget-ms 200` bounds every plan: the search
+stops after that much wall time and, short of the goal, the robot takes
+the safe start of a plan toward it (`plan_partial` in the reply) instead of
+none. On CrowdBot's two recordings
+([output](results/crowdbot_plan_budget.txt)) the slowest plan went from
+1215 ms to 208 ms (95th percentile 911 to 201 ms), the 10 plans that had
+failed (16 with `--split`) all got a start, and the conflicts with the
+recorded people did not grow on the plans both made (paired, within 1 s:
+none only one way or the other; within 3 s: 4 only without the budget, 0
+only with it).
+
+**On Nav2's own TurtleBot3 simulation** (Gazebo, `tb3_sandbox`, the
+waffle, Nav2's map and AMCL), five goals one after another under the same
+conditions ([output](results/tb3_gazebo_compare.txt)):
+`scripts/ros2/tb3_compare.py nav2|brain` runs Nav2's
+`tb3_simulation_launch.py` as it ships, or `tb3_brain.launch.py` (the same
+simulation and localization, the brain in Nav2's navigation's place).
+
+| TB3 sandbox, 5 goals | reached | time | path | nearest laser return |
+|---|---:|---:|---:|---:|
+| Nav2 (MPPI, defaults, 0.5 m/s) | 5/5 | 70.1 s | 18.1 m | 0.33 m |
+| this brain (0.5 m/s) | 5/5 | 70.9 s | 22.7 m | 0.20 m |
+
+There are no people in this world: here Nav2 is on home ground, and it
+does better. Its paths are shorter and it stays further from things; the
+brain plans with the robot's radius and no inflation, and takes the round
+pillars for people now and then (1.3 tracks a frame in an empty world),
+going round where they "might walk". With the tracker's defaults instead
+of the CrowdBot settings it took them for people more often (2-3.5 a
+frame): 86.7 s, 22.6 m, 0.16 m.
+
+
 not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):
 
 | through ROS 2 | base | collisions (95 % CI) | reached | mean time |
