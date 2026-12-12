@@ -1,32 +1,75 @@
-# Nav2's TurtleBot3 Gazebo sim (tb3_sandbox, headless), the same 5 goals one after another from (-2.0, -0.5).
-# nav2: tb3_simulation_launch.py defaults (MPPI, vx_max 0.5). The brain: tb3_brain.launch.py, 0.5 m/s, --cell 0.1.
-# brain-first: --radius 0.22, default tracker; brain-nomargin: --radius 0.25 --gate 0.5 --accel 0.3 --confirm 3 (the CrowdBot settings);
-# brain: the same + --wall-margin 0.15 (the launch file's default). tracks a frame: the brain's 'people' (there are none).
-# time: sim s; path: m by TF; nearest: nearest laser return (m) during the leg.
-                            goal     result   time s   path m   off m  nearest m
-nav2               (+1.80,+0.50)  SUCCEEDED     16.9     4.34    0.23       0.34
-nav2               (+0.50,+1.80)  SUCCEEDED      9.4     2.25    0.05       0.35
-nav2               (-0.50,-1.80)  SUCCEEDED     19.5     4.73    0.18       0.36
-nav2               (-1.80,+0.50)  SUCCEEDED     13.5     3.45    0.12       0.35
-nav2               (+0.55,-0.55)  SUCCEEDED     10.9     3.28    0.22       0.33
-nav2                       total  5/5           70.1    18.05               0.33
-brain-first        (+1.80,+0.50)  SUCCEEDED     11.5     4.53    0.15       0.28
-brain-first        (+0.50,+1.80)  SUCCEEDED      9.3     2.73    0.12       0.26
-brain-first        (-0.50,-1.80)  SUCCEEDED     30.4     7.80    0.16       0.19
-brain-first        (-1.80,+0.50)  SUCCEEDED     25.0     4.51    0.10       0.16
-brain-first        (+0.55,-0.55)  SUCCEEDED     10.5     3.03    0.22       0.21
-brain-first                total  5/5           86.7    22.60               0.16
-brain-nomargin     (+1.80,+0.50)  SUCCEEDED     11.5     4.50    0.16       0.34
-brain-nomargin     (+0.50,+1.80)  SUCCEEDED     20.6     5.91    0.14       0.20
-brain-nomargin     (-0.50,-1.80)  SUCCEEDED     16.0     4.79    0.15       0.25
-brain-nomargin     (-1.80,+0.50)  SUCCEEDED     11.9     3.80    0.15       0.24
-brain-nomargin     (+0.55,-0.55)  SUCCEEDED     10.9     3.72    0.25       0.27
-brain-nomargin             total  5/5           70.9    22.72               0.20
-brain              (+1.80,+0.50)  SUCCEEDED     11.5     4.57    0.17       0.27
-brain              (+0.50,+1.80)  SUCCEEDED      7.0     2.32    0.24       0.26
-brain              (-0.50,-1.80)  SUCCEEDED     14.8     4.65    0.18       0.23
-brain              (-1.80,+0.50)  SUCCEEDED      9.4     3.02    0.15       0.27
-brain              (+0.55,-0.55)  SUCCEEDED     11.8     3.45    0.25       0.27
-brain                      total  5/5           54.6    18.01               0.23
+# Nav2's TurtleBot3 Gazebo sim (tb3_sandbox, headless), the same 5 goals one after another from (-2.0, -0.5); 3 runs of each.
+# nav2: tb3_simulation_launch.py defaults (MPPI, vx_max 0.5). The brain: tb3_brain.launch.py, 0.5 m/s, --cell 0.1 --gate 0.5
+# --accel 0.3 --confirm 3 --wall-margin 0.15, --radius 0.25 unless said; lookahead: brain_node's lookahead_s (s).
+# time: sim s; path: m by TF; laser: nearest laser return (m); wall: nearest the robot's centre came to the map's walls (m, by TF).
+# brain (lookahead 0.8) is tb3_brain.launch.py's default.
+                            goal     result   time s   path m   off m  laser m  wall m
+nav2               (+1.80,+0.50)  SUCCEEDED     19.2     4.36    0.24     0.37    0.32
+nav2               (+0.50,+1.80)  SUCCEEDED      9.7     2.27    0.09     0.37    0.27
+nav2               (-0.50,-1.80)  SUCCEEDED     19.9     4.74    0.16     0.35    0.30
+nav2               (-1.80,+0.50)  SUCCEEDED     14.2     3.45    0.23     0.37    0.34
+nav2               (+0.55,-0.55)  SUCCEEDED     10.6     3.18    0.23     0.30    0.32
+nav2                       run 1        5/5     73.5    18.00             0.30    0.27
+nav2                       run 2        5/5    111.4    18.53             0.32    0.28
+nav2                       run 3        5/5     72.7    17.71             0.33    0.32
+nav2                mean (range)  15/15  time 85.87 (72.72-111.39)  path 18.08 (17.71-18.53)  laser 0.32 (0.30-0.33)  wall 0.29 (0.27-0.32)
+brain-la0.5        (+1.80,+0.50)  SUCCEEDED     11.6     4.61    0.11     0.32    0.33
+brain-la0.5        (+0.50,+1.80)  SUCCEEDED      8.0     2.47    0.13     0.24    0.31
+brain-la0.5        (-0.50,-1.80)  SUCCEEDED     11.6     4.27    0.24     0.20    0.30
+brain-la0.5        (-1.80,+0.50)  SUCCEEDED      9.7     3.11    0.13     0.27    0.33
+brain-la0.5        (+0.55,-0.55)  SUCCEEDED     14.4     3.40    0.25     0.19    0.25
+brain-la0.5                run 1        5/5     55.4    17.86             0.19    0.25
+brain-la0.5                run 2        5/5     60.7    18.35             0.23    0.26
+brain-la0.5                run 3        5/5     53.5    18.06             0.20    0.26
+brain-la0.5         mean (range)  15/15  time 56.50 (53.48-60.65)  path 18.09 (17.86-18.35)  laser 0.21 (0.19-0.23)  wall 0.26 (0.25-0.26)
+brain-la0.8        (+1.80,+0.50)  SUCCEEDED     11.2     4.47    0.16     0.36    0.34
+brain-la0.8        (+0.50,+1.80)  SUCCEEDED      6.9     2.15    0.25     0.24    0.30
+brain-la0.8        (-0.50,-1.80)  SUCCEEDED     16.1     4.67    0.18     0.16    0.29
+brain-la0.8        (-1.80,+0.50)  SUCCEEDED     11.4     3.21    0.12     0.29    0.31
+brain-la0.8        (+0.55,-0.55)  SUCCEEDED      8.5     2.97    0.23     0.26    0.34
+brain-la0.8                run 1        5/5     54.2    17.47             0.16    0.29
+brain-la0.8                run 2        5/5     46.8    16.69             0.20    0.29
+brain-la0.8                run 3        5/5     47.9    16.78             0.22    0.29
+brain-la0.8         mean (range)  15/15  time 49.59 (46.75-54.16)  path 16.98 (16.69-17.47)  laser 0.19 (0.16-0.22)  wall 0.29 (0.29-0.29)
+brain-la0.2        (+1.80,+0.50)  SUCCEEDED     18.6     5.79    0.12     0.22    0.20
+brain-la0.2        (+0.50,+1.80)  SUCCEEDED      9.7     2.55    0.11     0.31    0.35
+brain-la0.2        (-0.50,-1.80)  SUCCEEDED     32.9     6.04    0.16     0.20    0.24
+brain-la0.2        (-1.80,+0.50)  SUCCEEDED     10.9     3.42    0.12     0.28    0.27
+brain-la0.2        (+0.55,-0.55)  SUCCEEDED     13.0     3.62    0.22     0.23    0.26
+brain-la0.2                run 1        5/5     85.1    21.42             0.20    0.20
+brain-la0.2                run 2        5/5     80.8    21.06             0.19    0.21
+brain-la0.2                run 3        5/5     67.3    19.38             0.23    0.21
+brain-la0.2         mean (range)  15/15  time 77.74 (67.29-85.10)  path 20.62 (19.38-21.42)  laser 0.21 (0.19-0.23)  wall 0.21 (0.20-0.21)
+brain-la0          (+1.80,+0.50)  SUCCEEDED     12.4     4.78    0.17     0.22    0.27
+brain-la0          (+0.50,+1.80)  SUCCEEDED      8.3     2.60    0.14     0.18    0.27
+brain-la0          (-0.50,-1.80)  SUCCEEDED     14.1     4.64    0.14     0.13    0.18
+brain-la0          (-1.80,+0.50)  SUCCEEDED     10.8     3.40    0.12     0.28    0.30
+brain-la0          (+0.55,-0.55)  SUCCEEDED     11.5     3.37    0.23     0.24    0.27
+brain-la0                  run 1        5/5     57.0    18.79             0.13    0.18
+brain-la0                  run 2        5/5     61.8    20.22             0.15    0.13
+brain-la0                  run 3        5/5     65.7    18.81             0.12    0.13
+brain-la0           mean (range)  15/15  time 61.50 (56.99-65.66)  path 19.27 (18.79-20.22)  laser 0.13 (0.12-0.15)  wall 0.15 (0.13-0.18)
+brain-r0.3         (+1.80,+0.50)  SUCCEEDED     12.1     4.61    0.11     0.36    0.33
+brain-r0.3         (+0.50,+1.80)  SUCCEEDED      7.0     2.32    0.25     0.20    0.26
+brain-r0.3         (-0.50,-1.80)  SUCCEEDED     12.6     4.43    0.24     0.23    0.25
+brain-r0.3         (-1.80,+0.50)  SUCCEEDED     11.0     3.30    0.11     0.24    0.23
+brain-r0.3         (+0.55,-0.55)  SUCCEEDED      9.5     3.23    0.24     0.24    0.28
+brain-r0.3                 run 1        5/5     52.2    17.89             0.20    0.23
+brain-r0.3                 run 2        5/5     52.1    17.91             0.21    0.28
+brain-r0.3                 run 3        5/5     50.7    17.88             0.17    0.28
+brain-r0.3          mean (range)  15/15  time 51.69 (50.70-52.23)  path 17.89 (17.88-17.91)  laser 0.20 (0.17-0.21)  wall 0.26 (0.23-0.28)
+brain-clear0.3     (+1.80,+0.50)  SUCCEEDED     10.9     4.47    0.23     0.27    0.34
+brain-clear0.3     (+0.50,+1.80)  SUCCEEDED     10.8     3.22    0.25     0.24    0.31
+brain-clear0.3     (-0.50,-1.80)  SUCCEEDED     15.5     4.73    0.24     0.21    0.28
+brain-clear0.3     (-1.80,+0.50)  SUCCEEDED     11.1     3.21    0.09     0.28    0.31
+brain-clear0.3     (+0.55,-0.55)  SUCCEEDED      7.7     3.06    0.24     0.29    0.33
+brain-clear0.3             run 1        5/5     56.0    18.69             0.21    0.28
+brain-clear0.3             run 2        5/5     48.4    17.21             0.20    0.26
+brain-clear0.3             run 3        5/5     60.1    18.62             0.16    0.20
+brain-clear0.3      mean (range)  15/15  time 54.81 (48.38-60.08)  path 18.17 (17.21-18.69)  laser 0.19 (0.16-0.21)  wall 0.25 (0.20-0.28)
 
-# phantom tracks a frame (brain_node's log): brain-first 2-3.5, brain-nomargin 1.3; --wall-margin on returns only 0.8 and 0.4 (two runs); on returns and track centres (brain) 0.3.
+# brain-clear0.3: --clearance 0.3 (lookahead 0.5). Earlier single runs (lookahead 0.5): no --wall-margin 70.9 s, 22.7 m; default tracker 86.7 s, 22.6 m.
+# Plans alone (nav_brain on the map, no ROS; --radius 0.25 --cell 0.1), the same 5 legs:
+#   [] min wall 0.35, length 18.10, time 36.2, share of the way under 0.45 m from a wall 80%, median 0.40 m
+#   [--clearance 0.3] min wall 0.35, length 17.92, time 35.8, share of the way under 0.45 m from a wall 58%, median 0.42 m
+#   [--clearance 0.3 --clearance-weight 3] min wall 0.35, length 18.36, time 36.7, share of the way under 0.45 m from a wall 54%, median 0.44 m

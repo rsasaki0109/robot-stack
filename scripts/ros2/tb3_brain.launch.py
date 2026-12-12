@@ -38,6 +38,7 @@ def generate_launch_description():
             DeclareLaunchArgument("brain_args", default_value="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"),
             DeclareLaunchArgument("max_speed", default_value="0.5"),
             DeclareLaunchArgument("max_turn", default_value="1.9"),
+            DeclareLaunchArgument("lookahead_s", default_value="0.8"),
             ExecuteProcess(cmd=["xacro", "-o", world_sdf, "headless:=True", os.path.join(sim, "worlds", "tb3_sandbox.sdf.xacro")]),
             RegisterEventHandler(OnShutdown(on_shutdown=[OpaqueFunction(function=lambda _: os.path.exists(world_sdf) and os.remove(world_sdf))])),
             IncludeLaunchDescription(
@@ -61,7 +62,7 @@ def generate_launch_description():
                     "/usr/bin/python3.12", os.path.join(HERE, "brain_node.py"), "--ros-args",
                     "-p", "use_sim_time:=true", "-p", ["brain:=", arg("brain")], "-p", ["brain_args:=", arg("brain_args")],
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
-                    "-p", ["max_turn:=", arg("max_turn")],
+                    "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
                 ],
                 output="screen",
             ),

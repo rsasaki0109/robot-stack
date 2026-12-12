@@ -611,29 +611,47 @@ conditions ([output](results/tb3_gazebo_compare.txt)):
 `tb3_simulation_launch.py` as it ships, or `tb3_brain.launch.py` (the same
 simulation and localization, the brain in Nav2's navigation's place).
 
-| TB3 sandbox, 5 goals | reached | time | path | nearest laser return |
-|---|---:|---:|---:|---:|
-| Nav2 (MPPI, defaults, 0.5 m/s) | 5/5 | 70.1 s | 18.1 m | 0.33 m |
-| this brain (0.5 m/s) | 5/5 | **54.6 s** | 18.0 m | 0.23 m |
+| TB3 sandbox, 5 goals, 3 runs each | reached | time | path | nearest the centre came to a wall | nearest laser return |
+|---|---:|---:|---:|---:|---:|
+| Nav2 (MPPI, defaults, 0.5 m/s) | 15/15 | 85.9 s (72.7-111.4) | 18.1 m | 0.29 m | 0.32 m |
+| this brain (0.5 m/s, `tb3_brain.launch.py`) | 15/15 | **49.6 s** (46.8-54.2) | 17.0 m | 0.29 m | 0.19 m |
 
 There are no people in this world: here Nav2 is on home ground. The brain
-gets there sooner on paths as short, but passes closer to things: it
-plans with the robot's radius and no inflation. It first took the round
-pillars' edges for people (2-3.5 tracks a frame in an empty world with
-the tracker's defaults, 1.3 with the CrowdBot settings), and went round
-where they "might walk": 70.9 s and 22.7 m. Those tracks sat on the
-map's walls (within 0.04-0.11 m of them): returns from the pillars and
-walls landing short of where the map has them, most likely from the
-localisation or the scan's timing being a little off (not checked
-further). With `--wall-margin 0.15`
-(`tb3_brain.launch.py`'s default) a return within 0.15 m of a map wall is
-the wall, and no track centred that near one is a person (a person's
-centre is a body's half-width from any wall): 0.3 tracks a frame.
-It is off by default: on CrowdBot's markets
-([output](results/crowdbot_wall_margin.txt)), where the map is made from
-the recording and has people who stood still in it, it lost 1-2 points of
-recall (37.8 to 35.6 %, 17.5 to 16.4 %) for 0.3-2.7 points of precision,
-with the same conflicts.
+gets there sooner on shorter paths, its centre keeps as far from the
+walls as Nav2's, but its laser comes nearer things. The laser is not at
+the waffle's centre and the body is not round, so this is most likely
+the heading it passes things at (not checked further).
+
+Getting there took three things ([output](results/tb3_gazebo_compare.txt)):
+- **Pillars are not people.** The brain first took the round pillars'
+  edges for people (2-3.5 tracks a frame in an empty world with the
+  tracker's defaults, 1.3 with the CrowdBot settings), and went round
+  where they "might walk": 70.9 s and 22.7 m. Those tracks sat on the
+  map's walls (within 0.04-0.11 m of them): returns from the pillars and
+  walls landing short of where the map has them, most likely from the
+  localisation or the scan's timing being a little off (not checked
+  further). With `--wall-margin 0.15` a return within 0.15 m of a map wall
+  is the wall, and no track centred that near one is a person (a person's
+  centre is a body's half-width from any wall): 0.3 tracks a frame. It is
+  off by default: on CrowdBot's markets
+  ([output](results/crowdbot_wall_margin.txt)), where the map is made from
+  the recording and has people who stood still in it, it lost 1-2 points
+  of recall (37.8 to 35.6 %, 17.5 to 16.4 %) for 0.3-2.7 points of
+  precision, with the same conflicts.
+- **Room was lost in following, not planning.** The plans keep 0.35 m
+  between the centre and the walls (the radius and half a cell's
+  diagonal; `scripts/ros2/tb3_plan_clearance.py`), the robot came to
+  0.26 m. Steering for where the plan will be 0.8 s ahead instead of 0.5 s
+  (`lookahead_s`, the launch file's default) brought it to 0.29 m, and
+  faster (56.5 to 49.6 s); 0.2 s and 0 lost more room (0.21 and 0.15 m).
+  `brain_node.py`'s own default stays 0.5 s, which the THÖR results use.
+- **A clearance cost, as Nav2's inflation.** `--clearance M` makes the
+  planner keep M beyond the radius where there is room (a cost, not a
+  limit). On the plans alone, 0.3 m took the share of the way within
+  0.45 m of a wall from 80 to 58 % at the same length; between the
+  pillars there is no more room to keep, and in the simulation it did
+  not change the nearest approach (0.25 m with lookahead 0.5 s), so the
+  launch file leaves it off.
 
 
 not start in contact ([output](results/thor_crossing_16_ros2_brain.txt)):

@@ -60,7 +60,11 @@
 //!   `"plan_partial": true`, instead of none); `--wall-margin M` (0: a
 //!   return within M of the map's walls is the wall, not a person, and so
 //!   is a track centred within M of them: pillars' edges are not people
-//!   when the localisation or the scan's timing is off a little). On real lidar in a crowd `--gate 0.5
+//!   when the localisation or the scan's timing is off a little);
+//!   `--clearance M` (0: room the plan keeps from the map's walls beyond
+//!   `--radius` where it can, as Nav2's inflation does; a move nearer
+//!   costs `--clearance-weight W`, 1, times its time, scaled by the room
+//!   missing). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -240,6 +244,8 @@ struct Options {
     hard_expansions: usize,
     plan_budget_ms: f64,
     wall_margin: f64,
+    clearance: f64,
+    clearance_weight: f64,
     detect: Detect,
 }
 
@@ -278,6 +284,8 @@ impl Options {
             hard_expansions: flag("--hard-expansions", 0.0) as usize,
             plan_budget_ms: flag("--plan-budget-ms", 0.0),
             wall_margin: flag("--wall-margin", 0.0),
+            clearance: flag("--clearance", 0.0),
+            clearance_weight: flag("--clearance-weight", 1.0),
             detect: Detect {
                 min_points: flag("--person-points", 10.0) as usize,
                 min_height_m: flag("--person-height", 0.6),
@@ -654,6 +662,8 @@ fn main() {
         hard_expansions,
         plan_budget_ms,
         wall_margin,
+        clearance,
+        clearance_weight,
         detect,
     } = Options::parse(&args);
     let laser = Laser {
@@ -677,6 +687,8 @@ fn main() {
         body_limits,
         max_search_s: plan_budget_ms * 1e-3,
         partial_on_budget: plan_budget_ms > 0.0,
+        clearance_m: clearance,
+        clearance_weight,
         ..SpaceTimeAstar::default()
     };
     let config = TrackForecastConfig {
