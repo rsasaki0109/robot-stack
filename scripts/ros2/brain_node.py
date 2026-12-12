@@ -45,6 +45,9 @@ front of the robot; TIMEOUT past `time_allowance`, none if it is 0). A new
 goal of any kind ends the one under way.
 
 Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
+`relocalise` (false: when the scan stops fitting the map, as after a
+shove the odometry did not feel, find the pose nearby that fits and hand
+it to AMCL as `/initialpose`; `relocalise.py`),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
@@ -76,7 +79,7 @@ import time
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
-from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist, TwistStamped
+from geometry_msgs.msg import Pose, PoseArray, PoseStamped, PoseWithCovarianceStamped, Twist, TwistStamped
 from nav2_msgs.action import (
     BackUp,
     ComputePathToPose,
@@ -98,6 +101,8 @@ from rclpy.time import Time
 from sensor_msgs.msg import LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
 from tf2_ros import Buffer, TransformListener
+
+from relocalise import Relocaliser, scan_points
 
 
 def wrap(a):
@@ -161,6 +166,7 @@ class Brain(LifecycleNode):
         cmd_topic = p("cmd_vel_topic", "/cmd_vel").value
         autostart = p("autostart", True).value
         filter_topics = [t.strip() for t in p("filter_info_topics", "").value.split(",") if t.strip()]
+        self.relocalise = p("relocalise", False).value
         self.filters = {}  # mask topic -> [type, base, multiplier, OccupancyGrid or None]
 
         self.proc = None
@@ -214,6 +220,11 @@ class Brain(LifecycleNode):
         self.tf = Buffer()
         TransformListener(self.tf, self)
         self.create_timer(0.05, self.control, callback_group=group)
+        if self.relocalise and not self.cloud_topic:
+            self.relocaliser = None  # built from the map
+            self.relocalised_at = -math.inf
+            self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
+            self.create_timer(0.5, self.check_localisation, callback_group=group)
         for action, name, run in (
             (NavigateToPose, "navigate_to_pose", self.navigate),
             (NavigateThroughPoses, "navigate_through_poses", self.navigate_through),
@@ -435,6 +446,62 @@ class Brain(LifecycleNode):
                 return None
         yaw = yaw_of(tf.transform.rotation)
         return tf.transform.translation.x, tf.transform.translation.y, yaw
+
+    # --- staying on the map ----------------------------------------------
+
+    def check_localisation(self):
+        """With `relocalise`: when under 70 % of the scan is within 8 cm of
+        the map's walls (a shove the odometry did not feel), the pose
+        within 0.5 m and 20 degrees that fits best, if 75 % or more of the
+        scan fits it, goes to AMCL as `/initialpose`."""
+        with self.lock:
+            scan, m = self.scan, self.map_msg
+        if scan is None or m is None:
+            return
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now - self.relocalised_at < 2.0:
+            return  # AMCL settling on the last one
+        if self.relocaliser is None or self.relocaliser_map is not m:
+            data = np.asarray(m.data, dtype=np.int16).reshape(m.info.height, m.info.width)
+            self.relocaliser = Relocaliser(
+                data >= 65, m.info.resolution, (m.info.origin.position.x, m.info.origin.position.y)
+            )
+            self.relocaliser_map = m
+        try:
+            laser = self.tf.lookup_transform(self.base_frame, scan.header.frame_id, Time())
+        except Exception:  # noqa: BLE001 (no TF yet)
+            return
+        pose = self.pose(scan.header.stamp)
+        if pose is None:
+            return
+        pts = scan_points(
+            scan.ranges, scan.angle_min, scan.angle_increment,
+            (laser.transform.translation.x, laser.transform.translation.y),
+            range_max=min(scan.range_max, 3.5), laser_yaw=yaw_of(laser.transform.rotation),
+        )
+        if len(pts) < 30 or self.relocaliser.fit(pts, pose) >= 0.7:
+            return
+        before = self.relocaliser.fit(pts, pose)
+        found, fit = self.relocaliser.search(pts, pose)
+        if fit < 0.75:
+            return
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self.map_frame
+        msg.header.stamp = scan.header.stamp
+        msg.pose.pose.position.x, msg.pose.pose.position.y = float(found[0]), float(found[1])
+        msg.pose.pose.orientation.z = math.sin(found[2] / 2)
+        msg.pose.pose.orientation.w = math.cos(found[2] / 2)
+        cov = [0.0] * 36
+        cov[0] = cov[7] = 0.05**2
+        cov[35] = 0.03**2
+        msg.pose.covariance = cov
+        self.initial_pub.publish(msg)
+        self.relocalised_at = now
+        self.get_logger().warn(
+            f"relocalised: scan on the map {before:.0%} -> {fit:.0%}, moved"
+            f" {math.hypot(found[0] - pose[0], found[1] - pose[1]):.2f} m,"
+            f" {math.degrees(wrap(found[2] - pose[2])):+.1f} deg"
+        )
 
     # --- the brain --------------------------------------------------------
 
