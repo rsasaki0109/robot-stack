@@ -5,7 +5,8 @@ A small simulator stands in for the robot and the world: it owns the clock
 (/clock), drives a differential-drive base from /cmd_vel, publishes its
 odometry and TF (map -> odom -> base_link), the walls as /map, and a 2D
 laser (/scan, 360 beams, 0.05-8 m) ray-cast against the walls and the
-recorded people (discs of 0.25 m). Nav2's own bringup (bt_navigator,
+recorded people (discs of 0.25 m), and the true people on `/sim/people`
+(PoseArray, map frame, stamped as the laser), to score a detector by. Nav2's own bringup (bt_navigator,
 planner, controller, costmaps, behaviours, velocity smoother, collision
 monitor) gets one NavigateToPose goal per crossing. The people are the
 recorded ones and do not react, as in `examples/thor_crossing.rs`; a
@@ -42,6 +43,8 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import (
+    Pose,
+    PoseArray,
     PoseStamped,
     PoseWithCovarianceStamped,
     TransformStamped,
@@ -115,6 +118,8 @@ class Sim(Node):
         self.side = 0.0
         self.lock = threading.Lock()
         self.clock_pub = self.create_publisher(Clock, "/clock", 10)
+        # Where the people really are, to score a tracker against.
+        self.truth_pub = self.create_publisher(PoseArray, "/sim/people", 10)
         self.odom_pub = self.create_publisher(Odometry, "/odom", 10)
         self.scan_pub = self.create_publisher(LaserScan, "/scan", 10)
         self.cloud_pub = self.create_publisher(PointCloud2, "utlidar/cloud", 10)
@@ -260,6 +265,14 @@ class Sim(Node):
         c = Clock()
         c.clock = stamp(t)
         self.clock_pub.publish(c)
+        truth = PoseArray()
+        truth.header.frame_id = "map"
+        truth.header.stamp = stamp(t)
+        for p in people:
+            q = Pose()
+            q.position.x, q.position.y = float(p[0]), float(p[1])
+            truth.poses.append(q)
+        self.truth_pub.publish(truth)
         x, y, yaw = self.pose
         tf = TransformStamped()
         tf.header.stamp = stamp(t)

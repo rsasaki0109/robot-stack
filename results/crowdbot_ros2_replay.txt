@@ -1,0 +1,13 @@
+CrowdBot_v2 (Zenodo 10.5281/zenodo.17694140, CC BY 4.0), processed_1203_manual_defaced, 2021-12-03: its lidar replayed in real time as a Go2 gives it, through the whole ROS 2 launch
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.35 --gate 0.5 --accel 0.3 --confirm 3"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-27-16_filtered_lidar_odom
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 543 of 651 frames answered and scored (rate 1.0)
+within 7 m, per frame: 25.8 reference people, 29.4 tracks
+recall 49.5%  precision 43.4%  (match within 0.5 m)
+
+$ ros2 launch scripts/ros2/go2.launch.py use_sim_time:=true slam:=false points:=true cloud_min_z:=-0.1 brain_args:="--radius 0.35 --gate 0.5 --accel 0.3 --confirm 3"
+$ python3 scripts/ros2/crowdbot_replay.py DATA defaced_2021-12-03-19-29-35_filtered_lidar_odom
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 717 of 856 frames answered and scored (rate 1.0)
+within 7 m, per frame: 21.5 reference people, 16.9 tracks
+recall 33.4%  precision 42.5%  (match within 0.5 m)

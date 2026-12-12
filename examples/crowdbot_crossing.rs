@@ -46,6 +46,8 @@
 //!
 //! ```bash
 //! python3 scripts/crowdbot_tracks.py DATA data/crowdbot
+//! # or with broken tracks joined up again:
+//! python3 scripts/crowdbot_tracks.py DATA data/crowdbot_stitched --stitch
 //! cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot [--react | --react-crowd] [--outcomes FILE]
 //! # Qolo's own crossings driven a little later, earlier or to the side:
 //! cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot --shifted

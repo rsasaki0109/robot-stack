@@ -5,7 +5,11 @@
 It answers Nav2's own `NavigateToPose` action (and `/goal_pose`), so what
 sends goals to Nav2 can send them here. In: `/map` (OccupancyGrid), `/scan`
 (LaserScan), `/odom` (for the velocity; without it, from how the TF pose
-moves) and TF `map` -> `base_link` (for the pose). Out: `/cmd_vel` (Twist) and `/plan` (Path, the next 3 s).
+moves) and TF `map` -> `base_link` (for the pose, at the time each scan
+was taken: a scan that arrives late is still placed where it was seen).
+Out: `/cmd_vel` (Twist), `/plan` (Path, the next 3 s) and `/people`
+(PoseArray in `map_frame`: the people the brain tracks, each facing the way
+it walks).
 
 Every scan (at most 10 a second) goes to the brain, which tracks the people
 in it; or, with `points:=true`, every point cloud on `cloud` (a 3D
@@ -41,7 +45,7 @@ import time
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import PoseStamped, Twist
+from geometry_msgs.msg import Pose, PoseArray, PoseStamped, Twist
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
@@ -119,6 +123,7 @@ class Brain(Node):
         self.create_subscription(PoseStamped, "/goal_pose", self.on_goal_pose, 10, callback_group=group)
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self.path_pub = self.create_publisher(Path, "/plan", 10)
+        self.people_pub = self.create_publisher(PoseArray, "/people", 10)
         self.tf = Buffer()
         TransformListener(self.tf, self)
         self.create_timer(0.05, self.control, callback_group=group)
@@ -179,11 +184,20 @@ class Brain(Node):
             self.goal = goal
             self.plan = []
 
-    def pose(self):
-        try:
-            tf = self.tf.lookup_transform(self.map_frame, self.base_frame, Time())
-        except Exception:  # noqa: BLE001 (no TF yet)
-            return None
+    def pose(self, stamp=None):
+        """The robot in `map_frame`: at `stamp` (where the scan was taken)
+        if the TF has it, else the latest."""
+        tf = None
+        if stamp is not None:
+            try:
+                tf = self.tf.lookup_transform(self.map_frame, self.base_frame, Time.from_msg(stamp))
+            except Exception:  # noqa: BLE001 (not in the buffer: the latest instead)
+                pass
+        if tf is None:
+            try:
+                tf = self.tf.lookup_transform(self.map_frame, self.base_frame, Time())
+            except Exception:  # noqa: BLE001 (no TF yet)
+                return None
         q = tf.transform.rotation
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
         return tf.transform.translation.x, tf.transform.translation.y, yaw
@@ -223,8 +237,8 @@ class Brain(Node):
                 self.send({"goal": None if goal is None else list(goal)})
                 self.sent_goal = goal
                 last_plan = -math.inf
-            pose = self.pose()
-            if scan is None or pose is None:
+            pose = None if scan is None else self.pose(scan.header.stamp)
+            if pose is None:
                 time.sleep(0.01)
                 continue
             t = scan.header.stamp.sec + scan.header.stamp.nanosec * 1e-9
@@ -271,6 +285,7 @@ class Brain(Node):
             lag = self.get_clock().now().nanoseconds * 1e-9 - t
             self.lags.append(lag)
             self.seen.append(len(reply.get("tracks", [])))
+            self.publish_people(reply.get("tracks", []), scan.header.stamp)
             if len(self.lags) == 200:
                 self.lags.sort()
                 self.get_logger().info(
@@ -284,6 +299,18 @@ class Brain(Node):
                     if self.goal == goal:
                         self.plan = reply.get("plan", [])
                 self.publish_path(reply.get("plan", []), scan.header.stamp)
+
+    def publish_people(self, tracks, stamp):
+        msg = PoseArray()
+        msg.header.frame_id = self.map_frame
+        msg.header.stamp = stamp
+        for x, y, vx, vy, *_ in tracks:
+            p = Pose()
+            p.position.x, p.position.y = float(x), float(y)
+            yaw = math.atan2(vy, vx)
+            p.orientation.z, p.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+            msg.poses.append(p)
+        self.people_pub.publish(msg)
 
     def publish_path(self, plan, stamp):
         path = Path()

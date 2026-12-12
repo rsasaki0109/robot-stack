@@ -617,12 +617,39 @@ The brain can also take the cloud itself instead of the scan
 it to -0.2..1.4 m and thins it to 5 cm, and `nav_brain` finds people as
 clusters of points standing up, as on CrowdBot's lidar. On the simulator's
 lidar with people and walls 1.2 m tall (`NAV2_CLOUD=3d`), the 197 crossings
-([outcomes](results/thor_crossing_16_ros2_brain_go2_points.jsonl)) had
-5.1 % collisions, against 4.6 % on the scan (5 against 4, p = 1) and Nav2
-DWB 48 against 4 (p = 1e-10). The point detector tracked 4 people a frame
-where the scan's tracked 9, and the crossings came out the same. In a
-crowd, add
-`--gate 0.5 --accel 0.3 --confirm 3` to `brain_args`.
+had 3.6 % collisions on the cloud
+([outcomes](results/thor_crossing_16_ros2_brain_go2_points.jsonl)) and
+3.0 % on the scan made from it
+([outcomes](results/thor_crossing_16_ros2_brain_go2_scan3d.jsonl); 0
+against 1, p = 1). Against Nav2 DWB, that is 2 against 49 (p = 1e-12) on
+the cloud. In a crowd, add `--gate 0.5 --accel 0.3 --confirm 3` to
+`brain_args`.
+
+Scored against the simulator's true people (`/sim/people`; the brain
+publishes its tracks on `/people`), within 7 m, over 12 crossings:
+
+| the brain gets | tracks a frame | recall | precision |
+|---|---:|---:|---:|
+| the scan, with the latest pose | 14.3 | 97.1 % | 46.8 % |
+| the scan, with the pose at the scan's time | 7.5 | 97.5 % | 79.7 % |
+| the cloud, with the pose at the cloud's time | 5.0 | 92.4 % | 88.8 % |
+
+- **The scan arrives late.** `pointcloud_to_laserscan` waits for the
+  cloud's transform before it publishes, so the scan reaches the brain
+  after the robot has moved on. `brain_node.py` used to place it at the
+  robot's latest pose. Turning, that put the walls a few tenths of a metre
+  off the map: 77 % of the false tracks were within 0.6 m of a wall.
+- **Now it takes the pose at the scan's time.** Each scan and each cloud is
+  placed where the robot was when it was taken (TF at the message's stamp,
+  else the latest). False tracks on the scan fell from 7.4 to 1.1 a
+  frame, and
+  collisions from 4.6 to 3.0 % on the scan and from 5.1 to 3.6 % on the
+  cloud. Neither change is significant (p = 0.45 both). The two rows above
+  are rerun with this; the other ROS 2 rows are from before it.
+- **The cloud misses some people the scan finds.** Run offline without ROS,
+  the cloud's detector misses 4 % of people. Of those, 44 % are hit by
+  fewer than 4 of its beams and 52 % stand within 0.8 m of someone else.
+  The scan, offline the same way, misses 2 %.
 
 With SLAM mapping as it goes (`NAV2_NO_MAP=1`), the robot set off and then
 stopped: people who stand still for a while are mapped as walls, and among
@@ -722,6 +749,23 @@ What this says:
   brain's settings for real lidar are off by default, since simulated
   tracks are not this noisy.
 
+**The same lidar through ROS 2.** `scripts/ros2/crowdbot_replay.py`
+replays a sequence in real time as a Go2 would give it: the cloud on
+`utlidar/cloud`, Qolo's pose on `sportmodestate`, the static map on `/map`,
+and the recording's time on `/clock`. `go2.launch.py` runs on it unchanged
+(`points:=true`, with the crowd's tracker settings). The replay scores
+`/people` as the direct run is scored
+([output](results/crowdbot_ros2_replay.txt)):
+
+| sequence | recall, ROS 2 | direct | precision, ROS 2 | direct |
+|---|---:|---:|---:|---:|
+| 19-27-16 | 49.5 % | 51.6 % | 43.4 % | 42.3 % |
+| 19-29-35 | 33.4 % | 34.4 % | 42.5 % | 42.2 % |
+
+The brain answered 83-84 % of the frames in real time; it skips to the
+latest cloud when it falls behind. Through ROS 2, the brain finds about as
+many people as it does run directly.
+
 #### Planning in that crowd, with people who make room as these did
 
 The same markets as crossings (`examples/crowdbot_crossing.rs`): the
@@ -812,6 +856,34 @@ reacting as fitted:**
   Part of that is the fitted crowd's floor above. The rest is a robot that
   goes straight where Qolo waited, threaded and slowed down; 0.5 m/s is
   still faster than Qolo's 0.43 m/s average.
+
+**Stitching the broken tracks** (`crowdbot_tracks.py --stitch`,
+[output](results/crowdbot_crossing_stitched.txt)). A track that ends is
+joined to one that starts within 1 s, within 0.5 m of where the first was
+heading, and the gap is filled in a straight line. That makes 889 joins
+over the three sequences, and 3341 tracks become 2452.
+- **Fewer close moments come from breaking tracks.** Of the close moments
+  above, those at a track that starts or ends fell from 35 % to 20 %.
+- **The fitted crowd's floor fell.** With people reacting as fitted, Qolo's
+  path 4 s later collides in 21 % of the crossings instead of 53 %. The
+  floor at 2 s off is unchanged (17-22 %), as is 0-2 % at 1 s.
+- **The fit holds.** The same `crowd_reaction` scores 0.066 on the check
+  shifts (time in contact 2.0 %); THÖR's reaction scores 0.20.
+- **The navigators rank as before.** On the stitched tracks:
+
+| navigator | as recorded | as fitted | as fitted, 0.5 m/s |
+|---|---:|---:|---:|
+| Qolo, as driven | 4.3 % | | |
+| static (costmap obstacles) | 83.7 % | 34.8 % | 38.0 % |
+| **constant velocity forecast** | 63.0 % | 41.3 % | **25.0 %** |
+| Nav2-style (costmap, A*, DWA) | 85.9 % | 34.8 % | 28.3 % |
+| forecast, people stepping aside as fitted | 77.2 % | 41.3 % | 26.1 % |
+
+  At 0.5 m/s, the forecast still beats the still people (9 against 21,
+  p = 0.043; 11 against 27, p = 0.014 unstitched). At 1 m/s, neither the
+  forecast nor the Nav2-style navigator beats them (p = 0.41 and 1).
+  Replayed as recorded, the forecast now beats the still people too (8
+  against 27, p = 0.002), where unstitched it did not.
 
 **Slowing down near people.** Qolo kept about 0.5 m/s however many people
 were around it (its speed and the number within 3 m barely correlate), so
