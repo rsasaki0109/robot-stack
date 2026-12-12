@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""People walking in Nav2's TurtleBot3 Gazebo world (`tb3_sandbox`).
+
+Spawns a few people (cylinders 0.2 m in radius, 1.7 m tall, which the
+waffle's laser sees) and walks them to and fro along the lanes between the
+pillars, at walking pace, by setting their pose in Gazebo every 0.05 s of
+sim time. They do not react to the robot: what they do is the same
+whatever navigates, so Nav2 and the brain meet the same people.
+
+They stand still until a message on `/people_start` (std_msgs/Empty), and
+then walk by the sim clock from that moment. Publishes where they are on
+`/people_truth` (PoseArray, map frame; the
+map and Gazebo's world share their origin in this world) for scoring.
+
+    python3.12 scripts/ros2/tb3_people.py --ros-args -p use_sim_time:=true
+
+Needs Gazebo running (`tb3_simulation_launch.py` or `tb3_brain.launch.py`)
+and starts its own bridge for Gazebo's `set_pose` service.
+"""
+
+import math
+import os
+import signal
+import subprocess
+import sys
+
+import rclpy
+from geometry_msgs.msg import Pose, PoseArray
+from rclpy.node import Node
+from std_msgs.msg import Empty
+from ros_gz_interfaces.srv import SetEntityPose
+
+RADIUS_M = 0.2
+SPEED_MPS = 0.8
+# Lanes (from, to): the corridors between the pillars at -1.1, 0, 1.1 m.
+LANES = [
+    ((-2.0, 0.55), (2.0, 0.55)),
+    ((-0.55, -2.0), (-0.55, 2.0)),
+    ((0.55, 2.0), (0.55, -2.0)),
+]
+# Where along its lane each person starts (fraction of a round trip).
+PHASES = [0.0, 0.35, 0.7]
+SDF = """<?xml version="1.0"?><sdf version="1.9"><model name="{name}"><static>true</static>
+<link name="body"><pose>0 0 0.85 0 0 0</pose>
+<collision name="c"><geometry><cylinder><radius>{r}</radius><length>1.7</length></cylinder></geometry></collision>
+<visual name="v"><geometry><cylinder><radius>{r}</radius><length>1.7</length></cylinder></geometry></visual>
+</link></model></sdf>"""
+
+
+def where(k, t):
+    """Person k at sim time t (s): to and fro along its lane."""
+    (ax, ay), (bx, by) = LANES[k]
+    length = math.hypot(bx - ax, by - ay)
+    s = (t * SPEED_MPS / (2 * length) + PHASES[k]) % 1.0
+    f = 2 * s if s < 0.5 else 2 - 2 * s
+    return ax + (bx - ax) * f, ay + (by - ay) * f
+
+
+class People(Node):
+    def __init__(self):
+        super().__init__("tb3_people")
+        self.world = self.declare_parameter("world", "default").value
+        self.client = self.create_client(SetEntityPose, f"/world/{self.world}/set_pose")
+        self.pub = self.create_publisher(PoseArray, "/people_truth", 10)
+        self.pending = 0
+        # They stand at their starts until `/people_start`, then walk from
+        # there by the sim clock: every run meets them the same way.
+        self.started = None
+        self.create_subscription(Empty, "/people_start", self.start, 10)
+        self.create_timer(0.05, self.step)
+
+    def start(self, _):
+        if self.started is None:
+            self.started = self.get_clock().now().nanoseconds * 1e-9
+
+    def step(self):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now <= 0.0:
+            return
+        t = 0.0 if self.started is None else now - self.started
+        msg = PoseArray()
+        msg.header.frame_id = "map"
+        msg.header.stamp = self.get_clock().now().to_msg()
+        for k in range(len(LANES)):
+            x, y = where(k, t)
+            p = Pose()
+            p.position.x, p.position.y = x, y
+            p.orientation.w = 1.0
+            msg.poses.append(p)
+            if self.client.service_is_ready() and self.pending < 3 * len(LANES):
+                req = SetEntityPose.Request()
+                req.entity.name = f"person{k}"
+                req.entity.type = req.entity.MODEL
+                req.pose.position.x, req.pose.position.y = x, y
+                req.pose.orientation.w = 1.0
+                self.pending += 1
+                self.client.call_async(req).add_done_callback(self.done)
+        self.pub.publish(msg)
+
+    def done(self, _):
+        self.pending -= 1
+
+
+def main():
+    world = "default"
+    procs = []
+    for k in range(len(LANES)):
+        x, y = where(k, 0.0)
+        subprocess.run(
+            ["/opt/ros/jazzy/lib/ros_gz_sim/create", "-world", world, "-name", f"person{k}",
+             "-string", SDF.format(name=f"person{k}", r=RADIUS_M), "-x", str(x), "-y", str(y), "-z", "0.0"],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    procs.append(subprocess.Popen(
+        ["/opt/ros/jazzy/lib/ros_gz_bridge/parameter_bridge",
+         f"/world/{world}/set_pose@ros_gz_interfaces/srv/SetEntityPose"],
+    ))  # in this process's group: stopping the group stops it too
+    rclpy.init(args=sys.argv)
+    node = People()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        for p in procs:
+            p.send_signal(signal.SIGINT)
+            p.wait(10)
+
+
+if __name__ == "__main__":
+    main()

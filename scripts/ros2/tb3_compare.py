@@ -37,6 +37,10 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROS2 = ["/usr/bin/python3.12", "/opt/ros/jazzy/bin/ros2"]
 START = (-2.0, -0.5)
+# With people (`--people`): the four corners, off the lanes they walk
+# (0.95 m or more), so that every leg crosses a lane and no robot waits
+# in one at its goal.
+PEOPLE_GOALS = [(1.5, -1.6, 0.0), (1.5, 1.6, 1.57), (-1.5, 1.6, 3.14), (-1.6, -1.5, -1.57), (1.5, -1.6, 0.0)]
 GOALS = [(1.8, 0.5, 0.0), (0.5, 1.8, 1.57), (-0.5, -1.8, -1.57), (-1.8, 0.5, 3.14), (0.55, -0.55, 0.0)]
 
 
@@ -69,15 +73,19 @@ def wall_distance(trace):
 
 
 WALLS = None
+# Robot (Nav2's robot_radius for the waffle, 0.22 m) and person (0.2 m)
+# centres nearer than this are touching.
+CONTACT_M = 0.42
 
 
-def drive(mode, out):
+def drive(mode, out, people=False, corners=False):
     import rclpy
     import tf2_ros
     from geometry_msgs.msg import PoseStamped
     from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
     from rclpy.time import Time
     from geometry_msgs.msg import PoseArray
+    from std_msgs.msg import Empty
     from sensor_msgs.msg import LaserScan
 
     rclpy.init()
@@ -85,8 +93,20 @@ def drive(mode, out):
     tf = tf2_ros.Buffer()
     tf2_ros.TransformListener(tf, nav)
     near = {"m": math.inf}
+    dump = open(out + ".tracks", "w") if os.environ.get("TB3_DUMP") else None
+    people = {"frames": 0, "seen": []}
 
     def on_scan(msg):
+        if dump is not None and len(people.get("scans", [])) % 1 == 0:
+            p = where_yaw()
+            try:
+                o = tf.lookup_transform("odom", "base_footprint", Time()).transform
+                odom = (o.translation.x, o.translation.y)
+            except Exception:  # noqa: BLE001
+                odom = None
+            dump.write(json.dumps({"scan_t": round(sim_now(), 2), "robot": p, "odom": odom, "truth": truth["people"],
+                                   "a0": msg.angle_min, "da": msg.angle_increment,
+                                   "r": [round(x, 3) if math.isfinite(x) else None for x in msg.ranges]}) + "\n")
         r = [(x, k) for k, x in enumerate(msg.ranges) if math.isfinite(x) and x > msg.range_min]
         if r and min(r)[0] < near["m"]:
             near["m"], k = min(r)
@@ -96,13 +116,20 @@ def drive(mode, out):
                                                  round(msg.angle_min + k * msg.angle_increment, 2)]
 
     nav.create_subscription(LaserScan, "/scan", on_scan, 10)
-    people = {"frames": 0, "seen": []}  # the brain's tracks (none in this world)
 
     def on_people(msg):
+        if dump is not None:
+            dump.write(json.dumps({"t": round(sim_now(), 2), "robot": where_yaw(), "truth": truth["people"],
+                                   "tracks": [(round(p.position.x, 2), round(p.position.y, 2)) for p in msg.poses]}) + "\n")
         people["frames"] += 1
         people["seen"] += [(round(p.position.x, 1), round(p.position.y, 1)) for p in msg.poses]
 
     nav.create_subscription(PoseArray, "/people", on_people, 10)
+    truth = {"people": []}  # where tb3_people.py's people are, if it runs
+    nav.create_subscription(
+        PoseArray, "/people_truth", lambda m: truth.__setitem__("people", [(q.position.x, q.position.y) for q in m.poses]), 10
+    )
+    start_people = nav.create_publisher(Empty, "/people_start", 10)
 
     def pose(x, y, yaw):
         p = PoseStamped()
@@ -137,11 +164,13 @@ def drive(mode, out):
     while time.time() - t0 < 5.0:
         rclpy.spin_once(nav, timeout_sec=0.05)
     rows = []
-    for gx, gy, gyaw in GOALS:
+    start_people.publish(Empty())
+    for gx, gy, gyaw in PEOPLE_GOALS if people or corners else GOALS:
         near["m"], near["at"] = math.inf, None
         people["frames"], people["seen"] = 0, []
         t_start, last, length = sim_now(), where(), 0.0
         trace = []
+        person = {"m": math.inf, "contact_s": 0.0, "t": None}
         nav.goToPose(pose(gx, gy, gyaw))
         w0 = time.time()
         while not nav.isTaskComplete():
@@ -152,6 +181,13 @@ def drive(mode, out):
             last = p if p is not None else last
             if p is not None:
                 trace.append(p)
+                if truth["people"]:
+                    d = min(math.hypot(p[0] - x, p[1] - y) for x, y in truth["people"])
+                    person["m"] = min(person["m"], d)
+                    now = sim_now()
+                    if d < CONTACT_M and person["t"] is not None:
+                        person["contact_s"] += now - person["t"]
+                    person["t"] = now
             if time.time() - w0 > 240.0:
                 nav.cancelTask()
         result = nav.getResult()
@@ -162,6 +198,8 @@ def drive(mode, out):
             "off_m": round(math.hypot(p[0] - gx, p[1] - gy), 3), "nearest_m": round(near["m"], 3),
             "nearest_at": near.get("at"),
             "wall_m": round(wall_distance(trace), 3),
+            "person_m": round(person["m"], 3) if truth["people"] else None,
+            "contact_s": round(person["contact_s"], 2) if truth["people"] else None,
             "wall_s": round(time.time() - w0, 1),
         }
         if mode != "nav2":
@@ -179,7 +217,7 @@ def drive(mode, out):
     rclpy.shutdown()
 
 
-def run(mode, out, brain, brain_args=None, launch_args=None):
+def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corners=False):
     if mode == "nav2":
         cmd = ROS2 + ["launch", "nav2_bringup", "tb3_simulation_launch.py", "headless:=True", "use_rviz:=False"]
     else:
@@ -193,7 +231,13 @@ def run(mode, out, brain, brain_args=None, launch_args=None):
         log = open(out + ".log", "w")
         sim = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         open(out, "w").close()
-        child = subprocess.Popen([sys.executable, __file__, "_drive", mode, out], start_new_session=True)
+        crowd = None
+        if people:
+            time.sleep(15.0)  # Gazebo up first: they are spawned into it
+            crowd = subprocess.Popen([sys.executable, os.path.join(HERE, "tb3_people.py"), "--ros-args", "-p", "use_sim_time:=true"],
+                                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        child = subprocess.Popen([sys.executable, __file__, "_drive", mode, out] + (["--people"] if people else []) + (["--corners"] if corners else []),
+                                 start_new_session=True)
         t0 = time.time()
         try:
             while child.poll() is None:
@@ -204,7 +248,9 @@ def run(mode, out, brain, brain_args=None, launch_args=None):
                 return child.returncode
             print(f"no goal done in time (attempt {attempt + 1}): starting over", flush=True)
         finally:
-            for proc in (child, sim):
+            for proc in (child, crowd, sim):
+                if proc is None:
+                    continue
                 if proc.poll() is None:
                     os.killpg(proc.pid, signal.SIGINT)
                     try:
@@ -236,7 +282,12 @@ def report(specs):
             t = (ok, len(rows), sum(r["time_s"] for r in rows), sum(r["length_m"] for r in rows),
                  min(r["nearest_m"] for r in rows), min(r.get("wall_m", math.nan) for r in rows))
             totals.append(t)
-            print(f"{name:16}{'run ' + str(k + 1):>16}  {f'{t[0]}/{t[1]}':>9}  {t[2]:7.1f}  {t[3]:7.2f}  {'':6}  {t[4]:7.2f}  {t[5]:6.2f}")
+            crowd = ""
+            if rows[0].get("person_m") is not None:
+                touched = sum((r["contact_s"] or 0.0) > 0.0 for r in rows)
+                crowd = (f"  person {min(r['person_m'] for r in rows):.2f} m, touching in {touched} legs"
+                         f" ({sum(r['contact_s'] for r in rows):.1f} s)")
+            print(f"{name:16}{'run ' + str(k + 1):>16}  {f'{t[0]}/{t[1]}':>9}  {t[2]:7.1f}  {t[3]:7.2f}  {'':6}  {t[4]:7.2f}  {t[5]:6.2f}{crowd}")
         if len(totals) > 1:
             def span(i):
                 v = [t[i] for t in totals]
@@ -248,14 +299,14 @@ def report(specs):
 def main():
     args = sys.argv[1:]
     if args[0] == "_drive":
-        drive(args[1], args[2])
+        drive(args[1], args[2], "--people" in args, "--corners" in args)
     elif args[0] == "report":
         report(args[1:])
     else:
         brain = args[args.index("--brain") + 1] if "--brain" in args else "target/release/examples/nav_brain"
         brain_args = args[args.index("--brain-args") + 1] if "--brain-args" in args else None
         launch_args = [a for a in args[2:] if ":=" in a]  # e.g. lookahead_s:=0.2
-        sys.exit(run(args[0], args[1], os.path.abspath(brain), brain_args, launch_args))
+        sys.exit(run(args[0], args[1], os.path.abspath(brain), brain_args, launch_args, "--people" in args, "--corners" in args))
 
 
 if __name__ == "__main__":

@@ -185,6 +185,7 @@ fn main() {
         dt_s: 0.1,
         sigma_growth_mps: 0.15,
         include_tentative: false,
+        velocity_sigma_cap_mps: 0.0,
     };
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");

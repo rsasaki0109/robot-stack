@@ -64,7 +64,11 @@
 //!   `--clearance M` (0: room the plan keeps from the map's walls beyond
 //!   `--radius` where it can, as Nav2's inflation does; a move nearer
 //!   costs `--clearance-weight W`, 1, times its time, scaled by the room
-//!   missing). On real lidar in a crowd `--gate 0.5
+//!   missing); `--lost-s S` (2: how long a track not seen any more, as
+//!   behind someone or something, stays a person at its last velocity);
+//!   `--velocity-sigma M/S` (0: off; a track whose velocity the tracker is
+//!   unsure of, as one just seen again from behind a pillar, is forecast
+//!   to spread as fast as that uncertainty, up to M/S). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -246,6 +250,8 @@ struct Options {
     wall_margin: f64,
     clearance: f64,
     clearance_weight: f64,
+    lost_s: f64,
+    velocity_sigma: f64,
     detect: Detect,
 }
 
@@ -286,6 +292,8 @@ impl Options {
             wall_margin: flag("--wall-margin", 0.0),
             clearance: flag("--clearance", 0.0),
             clearance_weight: flag("--clearance-weight", 1.0),
+            lost_s: flag("--lost-s", 2.0),
+            velocity_sigma: flag("--velocity-sigma", 0.0),
             detect: Detect {
                 min_points: flag("--person-points", 10.0) as usize,
                 min_height_m: flag("--person-height", 0.6),
@@ -645,6 +653,18 @@ fn reply_path(
     reply["path_ms"] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
 }
 
+/// The tracker from the flags: `--gate`, `--accel`, `--confirm`, `--lost-s`.
+fn tracker_config(gate: f64, accel: f64, confirm: u32, lost_s: f64) -> Cartesian3DTrackerConfig {
+    let mut tracker = Cartesian3DTrackerConfig {
+        max_association_distance_m: Some(gate).filter(|g| *g > 0.0),
+        accel_spectral_density: accel,
+        ..Default::default()
+    };
+    tracker.common.confirm_min_observation_times = confirm;
+    tracker.common.lost_to_delete_ns = (lost_s * 1e9) as i64;
+    tracker
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Options {
@@ -664,6 +684,8 @@ fn main() {
         wall_margin,
         clearance,
         clearance_weight,
+        lost_s,
+        velocity_sigma,
         detect,
     } = Options::parse(&args);
     let laser = Laser {
@@ -672,13 +694,7 @@ fn main() {
         noise_m: 0.0,
         legs: false,
     };
-    let mut tracker = Cartesian3DTrackerConfig {
-        max_association_distance_m: Some(gate).filter(|g| *g > 0.0),
-        accel_spectral_density: accel,
-        ..Default::default()
-    };
-    tracker.common.confirm_min_observation_times = confirm;
-    let mut senses = Senses::with_tracker(laser, tracker);
+    let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
     let planner = SpaceTimeAstar {
         max_duration_s: 30.0,
         max_expansions: expansions,
@@ -696,6 +712,7 @@ fn main() {
         dt_s: 0.1,
         sigma_growth_mps: 0.15,
         include_tentative: false,
+        velocity_sigma_cap_mps: velocity_sigma,
     };
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
     let mut out = std::io::stdout().lock();

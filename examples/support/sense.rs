@@ -384,6 +384,7 @@ pub(crate) fn episode_sensed(
         dt_s: 0.1,
         sigma_growth_mps: 0.15,
         include_tentative: false,
+        velocity_sigma_cap_mps: 0.0,
     };
     let walls = Walls(free);
     let mut senses = Senses::new();

@@ -17,12 +17,47 @@ import tempfile
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler
+from launch.conditions import IfCondition
 from launch.event_handlers import OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
+# "approach" zone: slow or stop 1.2 s before the footprint would meet a
+# laser return), with the waffle's footprint given as a polygon, since
+# there is no local costmap to publish it.
+MONITOR = """collision_monitor:
+  ros__parameters:
+    use_sim_time: true
+    base_frame_id: base_footprint
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_smoothed
+    cmd_vel_out_topic: cmd_vel
+    state_topic: collision_monitor_state
+    transform_tolerance: 0.2
+    source_timeout: 1.0
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    polygons: [FootprintApproach]
+    FootprintApproach:
+      type: polygon
+      action_type: approach
+      points: "[[0.22, 0.22], [0.22, -0.22], [-0.22, -0.22], [-0.22, 0.22]]"
+      time_before_collision: 1.2
+      simulation_time_step: 0.1
+      min_points: 6
+      visualize: false
+      enabled: true
+    observation_sources: [scan]
+    scan:
+      type: scan
+      topic: scan
+      min_height: 0.15
+      max_height: 2.0
+      enabled: true
+"""
 
 
 def generate_launch_description():
@@ -32,6 +67,10 @@ def generate_launch_description():
     with open(os.path.join(sim, "urdf", "turtlebot3_waffle.urdf")) as f:
         robot_description = f.read()
     arg = LaunchConfiguration
+    monitor_yaml = tempfile.mktemp(prefix="tb3_monitor_", suffix=".yaml")
+    with open(monitor_yaml, "w") as f:
+        f.write(MONITOR)
+    monitor = IfCondition(arg("collision_monitor"))
     return LaunchDescription(
         [
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
@@ -39,6 +78,18 @@ def generate_launch_description():
             DeclareLaunchArgument("max_speed", default_value="0.5"),
             DeclareLaunchArgument("max_turn", default_value="1.9"),
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
+            # As Nav2's TB3 bringup: Nav2's collision monitor between the
+            # brain's velocity and the robot.
+            DeclareLaunchArgument("collision_monitor", default_value="true"),
+            Node(
+                package="nav2_collision_monitor", executable="collision_monitor", output="screen",
+                parameters=[monitor_yaml], condition=monitor,
+            ),
+            Node(
+                package="nav2_lifecycle_manager", executable="lifecycle_manager", name="lifecycle_manager_monitor",
+                output="screen", condition=monitor,
+                parameters=[{"use_sim_time": True, "autostart": True, "node_names": ["collision_monitor"]}],
+            ),
             ExecuteProcess(cmd=["xacro", "-o", world_sdf, "headless:=True", os.path.join(sim, "worlds", "tb3_sandbox.sdf.xacro")]),
             RegisterEventHandler(OnShutdown(on_shutdown=[OpaqueFunction(function=lambda _: os.path.exists(world_sdf) and os.remove(world_sdf))])),
             IncludeLaunchDescription(
@@ -63,6 +114,7 @@ def generate_launch_description():
                     "-p", "use_sim_time:=true", "-p", ["brain:=", arg("brain")], "-p", ["brain_args:=", arg("brain_args")],
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
+                    "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],
                 output="screen",
             ),

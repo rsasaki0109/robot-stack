@@ -22,6 +22,12 @@ pub struct TrackForecastConfig {
     pub sigma_growth_mps: f64,
     /// Also forecast tracks that are not yet confirmed.
     pub include_tentative: bool,
+    /// When above 0, a track whose velocity is uncertain (one just
+    /// started, or seen again after being hidden) spreads faster: its
+    /// position's standard deviation grows by its velocity's standard
+    /// deviation, up to this (m/s), when that is above `sigma_growth_mps`.
+    /// 0 keeps `sigma_growth_mps` for every track.
+    pub velocity_sigma_cap_mps: f64,
 }
 
 impl Default for TrackForecastConfig {
@@ -31,6 +37,7 @@ impl Default for TrackForecastConfig {
             dt_s: 0.1,
             sigma_growth_mps: 0.15,
             include_tentative: false,
+            velocity_sigma_cap_mps: 0.0,
         }
     }
 }
@@ -59,6 +66,20 @@ fn velocity(s: &Track3DSnapshot) -> DVec3 {
 fn position_sigma_m(s: &Track3DSnapshot) -> f64 {
     let c = &s.covariance;
     c[(0, 0)].max(c[(1, 1)]).max(c[(2, 2)]).max(0.0).sqrt()
+}
+
+/// How fast the track's position uncertainty grows (m/s): the configured
+/// rate, or, with `velocity_sigma_cap_mps`, the track's own velocity
+/// standard deviation if larger (up to the cap).
+fn sigma_growth_mps(s: &Track3DSnapshot, config: &TrackForecastConfig) -> f64 {
+    if config.velocity_sigma_cap_mps <= 0.0 {
+        return config.sigma_growth_mps;
+    }
+    let c = &s.covariance;
+    let v = c[(3, 3)].max(c[(4, 4)]).max(0.0).sqrt();
+    config
+        .sigma_growth_mps
+        .max(v.min(config.velocity_sigma_cap_mps))
 }
 
 /// Track snapshots as `robot_foresight` [`AgentTrack`]s (one state each), for
@@ -118,7 +139,7 @@ pub fn forecast_from_tracks(
                 radius_m: config.radius_m,
                 half_height_m: 0.0,
                 sigma0_m: position_sigma_m(s),
-                sigma_growth_mps: config.sigma_growth_mps,
+                sigma_growth_mps: sigma_growth_mps(s, config),
                 modes: vec![TrajectoryMode {
                     probability: 1.0,
                     states,
