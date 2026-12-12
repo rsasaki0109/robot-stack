@@ -881,7 +881,14 @@ cut it did not work:
 - **A smaller budget** brings the slowest plans under 0.4 s only at 10000
   expansions, and then 91 of the 377 plans fail (10 at 60000).
 
-What is left is making each expansion cheaper, in the planner itself.
+What is left is making each expansion cheaper, in the planner itself. A
+profile put 72 % of the run in risk lookups: mostly finding where each
+person is (by a binary search, though most lookups fall after the
+forecast's last state) and the error function, plus 10 % hashing the
+search's visited set. Answering those without a search, skipping the
+error function where it is exactly 0, and a cheaper hash give the same
+output on every frame, with 1.25 times less planner time: median 52 → 40
+ms, 95th percentile 522 → 394 ms, 8 → 5 % of plans over 0.4 s.
 
 **The brain's own sensing among people who react** (`crowdbot_crossing
 --tracked`, [output](results/crowdbot_crossing_tracked.txt)). The

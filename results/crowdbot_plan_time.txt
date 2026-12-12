@@ -52,3 +52,11 @@ tracks: median 34 in slow answers, 26 in the others; goal 7.7 m away against 7.3
 30000 expansions: planner median 69 ms, 95th 929, max 1851, over 400 ms 18.3%
 20000 expansions: planner median 71 ms, 95th 702, max 1196, over 400 ms 15.6%
 10000 expansions: planner median 77 ms, 95th 378, max 578, over 400 ms 3.4%
+
+## cheaper expansions (robot_foresight 9ad1249, robot_navigation 6530497), nothing else running, old and new one after the other
+callgrind on the first 400 frames of 19-29-35: the search was 83% of instructions, risk lookups (collision_probability) 72%:
+  position_at's binary search 22% (most lookups fall after the forecast's last state), exp in normal_cdf 13%, SipHash of the closed set ~10%
+changes: lookups past the last state without a search, evenly spaced states by their index, no erf beyond 10 sigma (where it is exactly 0), a multiply-rotate hash for the closed set
+both sequences, 60000 expansions: every frame's output identical (plans, errors, scores, tracks) on 163 + 214 frames
+  old: planner median 52 ms, 95th 522, max 1191, over 400 ms 8%, total 49.0 s over 367 plans
+  new: planner median 40 ms, 95th 394, max 988, over 400 ms 5%, total 39.3 s over 367 plans  (1.25x)

@@ -15,10 +15,10 @@ categories = ["science::robotics"]
 # one robot_mission depends on, so its types are shared;
 # robo-planning uses the same `branch = "main"` specifier as robo-control.
 [dependencies]
-robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "7f7dce8d6b80e638930010bbb2d5c42ec28ba5b3" }
-robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "f94eb149e4da3c87ce076b4e62970bb3e6aed28c", optional = true }
-robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "b403bb6f945724da1f1de7e5be3282df602bebf2", optional = true }
-robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "f075ea4c7b2f913f22197cb4ab70ed413b5714a6", optional = true }
+robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "9ad12498867bff5a081072a5155c21f8510a9274" }
+robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "6530497ae82c58ae9802efd046175eb968902866", optional = true }
+robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "5604d169c55e708916672753e8c5afaa8a7e318e", optional = true }
+robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "91e612f7a39045c32b82cda9e60beeeff8b52d7c", optional = true }
 robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", rev = "b494d21167ae9733732130879316eb0287447f01", optional = true }
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }
 robo-control = { git = "https://github.com/rsasaki0109/robot-control", rev = "f6d581406c46fa42b2a375758196c402f83ca42e", optional = true }
