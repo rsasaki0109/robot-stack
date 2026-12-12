@@ -181,6 +181,7 @@ class Brain(LifecycleNode):
         self.map_sent = False
         self.lags = []
         self.seen = []  # people tracked, per frame
+        self.risky = []  # plans over the risk threshold, per plan
         self.last_plan_error = None  # why the last plan failed, if it did
         self.following = False  # following a given path (FollowPath), not planning
         self.behaviour = None  # (vx, vy, wz) a behaviour (Spin, BackUp...) commands
@@ -546,6 +547,8 @@ class Brain(LifecycleNode):
                 # Say why planning failed, once until it changes.
                 if "plan_error" in reply and reply["plan_error"] != self.last_plan_error:
                     self.get_logger().warn(f"no plan: {reply['plan_error']}")
+                # Plans that accept risk (the least-risk fallback's), counted.
+                self.risky.append(reply.get("plan_risk", 0.0) > 0.05)
                 with self.lock:
                     if self.goal == goal:
                         self.last_plan_error = reply.get("plan_error")
@@ -556,9 +559,10 @@ class Brain(LifecycleNode):
                 self.lags.sort()
                 self.get_logger().info(
                     f"scan to answer: median {self.lags[100]:.3f} s, 95th {self.lags[190]:.3f} s;"
-                    f" people tracked: {sum(self.seen) / len(self.seen):.1f} a frame"
+                    f" people tracked: {sum(self.seen) / len(self.seen):.1f} a frame;"
+                    f" plans over the risk threshold: {sum(self.risky)} of {len(self.risky)}"
                 )
-                self.lags, self.seen = [], []
+                self.lags, self.seen, self.risky = [], [], []
             if want_plan:
                 last_plan = t
                 with self.lock:

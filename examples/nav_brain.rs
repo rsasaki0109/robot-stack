@@ -34,7 +34,8 @@
 //!   (the confirmed and lost tracks the forecast is made of)
 //!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
 //!   empty when there is none, with why in `plan_error`, and how long
-//!   the planner took in `plan_ms`).
+//!   the planner took in `plan_ms`, and `plan_risk`: the highest collision
+//!   probability along those 3 s on its own forecast).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -88,7 +89,9 @@ use std::sync::Arc;
 
 use glam::DVec3;
 use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
-use robot_stack::foresight::{AgentForecast, ForecastSet, TimedState, TrajectoryMode};
+use robot_stack::foresight::{
+    AgentForecast, ForecastSet, TimedState, TrajectoryMode, WorldForecast,
+};
 use robot_stack::navigation::{
     BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
 };
@@ -604,7 +607,21 @@ fn reply_plan(
     let started = std::time::Instant::now();
     match plan(planner, hard_expansions, problem, vel, yaw) {
         Ok(tr) => {
-            reply["plan"] = serde_json::json!(sample(&tr, problem.start_t_s));
+            let points = sample(&tr, problem.start_t_s);
+            // The plan's highest collision probability on its own forecast
+            // (over `risk_threshold`: the least-risk fallback's plan).
+            let risk = points
+                .iter()
+                .map(|&[t, x, y]| {
+                    problem.forecast.collision_probability(
+                        DVec3::new(x, y, problem.start_m.z),
+                        problem.robot_radius_m,
+                        t,
+                    )
+                })
+                .fold(0.0, f64::max);
+            reply["plan"] = serde_json::json!(points);
+            reply["plan_risk"] = serde_json::json!(risk);
             // Out of budget: a start toward the goal, not all the way.
             let end = tr.end_position_m().unwrap_or(problem.start_m);
             if !problem.at_goal(end) {
