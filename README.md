@@ -690,9 +690,15 @@ What the dumps (`TB3_DUMP=1`) show:
 
 `--velocity-sigma M/S` (new: a track whose velocity is uncertain, as one
 just seen again from behind a pillar, is forecast to spread that fast)
-and planning for the turn (`--limits`) did not change this. What would:
-seeing round corners (taking what the laser cannot see as where someone
-may come from) and a localisation that survives a shove. Not shown: the
+and planning for the turn (`--limits`) did not change this. Nor, in the
+end, did seeing round corners: `--blind-speed M/S` (new) takes each edge
+of what the laser cannot see, deep enough to hide a person, as someone
+who may be there (`--blind-p`) walking out at M/S. At 0.8 m/s and p 0.5
+the first contact came 30 s later (39-40 s instead of 9.4-9.7 s), but
+the robot went to and fro by its start meanwhile and was then caught up
+from behind by a person walking faster than it drives; at p 0.2 it met
+the hidden person at 9.2 s as before. A localisation that survives a
+shove is the other half, not done. Not shown: the
 brain against Nav2 among people who make room, as on THÖR and CrowdBot.
 
 #### Through ROS 2 on THÖR's crossings

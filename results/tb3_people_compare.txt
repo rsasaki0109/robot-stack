@@ -74,6 +74,21 @@ Also found on the way:
   not start beside an earlier run's; the runs above were checked for such jumps (none).
 - --lost-s 0.6 and --gate 0.5 --accel 1 changed the track counts little (earlier single runs).
 
+Seeing round corners (nav_brain --blind-speed 0.8, support/blind.rs; same flags otherwise, as run 3):
+at each edge of what the laser cannot see within 3 m, deep enough to hide a person, someone who is
+there with probability --blind-p and walks out at 0.8 m/s in any open direction.
+  run           first contact   reached   time      path     touching
+  p 0.5, run 1      40.4 s        5/5     108.9 s   29.7 m   5 legs (10.0 s)
+  p 0.5, run 2      39.3 s        5/5     194.3 s   43.1 m   5 legs (8.0 s)
+  p 0.2             9.2 s         5/5     158.3 s   70.2 m   5 legs (9.9 s)
+  (without: 9.4-9.7 s in all three runs above)
+With p 0.5 the first contact came 30 s later, and the localisation held until then (laser returns
+off the map 0-3 % to 35 s), but the robot went to and fro by its start for those 30 s (each way
+across the lane x = -0.55 looked risky), and was then caught up from behind by a person walking its
+way faster than it can drive. After that contact the localisation broke as before, and every leg
+touched. With p 0.2 it set off as without it and met the hidden person at 9.2 s. It stays off by
+default.
+
 Not shown here: whether the brain would beat Nav2 among people who do not shove it about, or with a
 localisation that survives a shove; the people here never step aside, and a non-reacting person
 walking into a stopped robot counts as touching.
