@@ -92,3 +92,29 @@ default.
 Not shown here: whether the brain would beat Nav2 among people who do not shove it about, or with a
 localisation that survives a shove; the people here never step aside, and a non-reacting person
 walking into a stopped robot counts as touching.
+
+Finding the robot again after a shove (brain_node relocalise:=true, scripts/ros2/relocalise.py):
+when under 70 % of the scan lies within 8 cm of the map's walls, search the poses round AMCL's for
+the one the scan fits best and hand it to AMCL as /initialpose. One run each, no --blind-speed
+unless said; path is the odometry's, so it counts wheels spinning on the spot.
+  version                                             reached  time     path     touching          relocalised
+  v1: every 0.5 s, within 0.5 m / 20 deg              5/5      195.9 s   80.8 m  4 legs (29.4 s)    18
+  v1 with --blind-speed 0.8                           5/5      213.9 s   59.1 m  4 legs (14.2 s)    29
+  v2: every 0.25 s, within 0.4 m / 46 deg             5/5      101.7 s   42.1 m  5 legs (8.6 s)     31
+  v3: v2, then any heading within 1 m                 5/5      347.0 s  426.7 m  5 legs (17.4 s)   168
+  v4: any heading within 1 m, carried by odometry     4/5      428.5 s  813.4 m  4 legs (46.6 s)   224
+  (without: 87.2 s, 9 of 15 legs touching over 3 runs; Nav2 58.3 s)
+It did not help; every version did worse than without it. What the runs showed:
+- The scan's own best pose (search at any heading, offline on the v2 run) put the robot still at
+  (0.13, -0.9) from 13 s to 24 s while AMCL's pose wandered 1.3 m off and its heading came to be
+  180 degrees out: held by a person, the wheels kept turning, and the odometry with them.
+- The searches found that pose (fit 76-95 %), but a fix lasted a fraction of a second: in brain_node
+  a search took 2-3 s (0.15-0.3 s on its own: it shares Python with the planning), the robot turned
+  in the meantime, and the wheels went on slipping after it. Carrying the fix on by the odometry
+  (v4) cannot help while the odometry is what is wrong.
+- In v4 the localisation held for a while (returns off the map 0-2 % from 20 s to 30 s), then the
+  robot was caught again: a laser return 3 cm away (someone inside its footprint), and on the last
+  two legs the odometry ran up 790 m of wheel turns.
+relocalise stays off by default. What would go to the cause instead (not tried): heading from the
+IMU (the TB3 has one; Nav2 setups fuse it with robot_localization), and noticing that the wheels
+turn while the scan says the robot does not move.

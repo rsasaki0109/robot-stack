@@ -697,8 +697,14 @@ who may be there (`--blind-p`) walking out at M/S. At 0.8 m/s and p 0.5
 the first contact came 30 s later (39-40 s instead of 9.4-9.7 s), but
 the robot went to and fro by its start meanwhile and was then caught up
 from behind by a person walking faster than it drives; at p 0.2 it met
-the hidden person at 9.2 s as before. A localisation that survives a
-shove is the other half, not done. Not shown: the
+the hidden person at 9.2 s as before. Nor did finding the robot again
+on the map after a shove (`brain_node` `relocalise:=true`, new, off by
+default): the scan's best pose said the robot stood still for 11 s while
+held, its wheels turning and the odometry's heading coming round 180
+degrees, and a fix handed to AMCL lasted a fraction of a second (four
+versions, all slower than without; `results/tb3_people_compare.txt`).
+Heading from the IMU, and noticing wheels that turn while the scan does
+not move, would go to the cause; not tried. Not shown: the
 brain against Nav2 among people who make room, as on THÖR and CrowdBot.
 
 #### Through ROS 2 on THÖR's crossings
