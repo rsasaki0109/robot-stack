@@ -69,13 +69,19 @@
 //!   behind someone or something, stays a person at its last velocity);
 //!   `--velocity-sigma M/S` (0: off; a track whose velocity the tracker is
 //!   unsure of, as one just seen again from behind a pillar, is forecast
-//!   to spread as fast as that uncertainty, up to M/S). On real lidar in a crowd `--gate 0.5
+//!   to spread as fast as that uncertainty, up to M/S); `--blind-speed M/S`
+//!   (0: off; someone may be where the laser cannot see: at each edge of
+//!   what is hidden within `--blind-range M`, 3, deep enough to hide a
+//!   person, someone is there with probability `--blind-p P`, 0.5, walking
+//!   out at M/S in any direction the map leaves open; `support/blind.rs`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
 //! cargo build --release --example nav_brain --features navigation,perception
 //! ```
 
+#[path = "support/blind.rs"]
+mod blind;
 #[path = "support/nav2.rs"]
 mod nav2;
 #[path = "support/sense.rs"]
@@ -87,6 +93,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
+use blind::{hidden_people, Blind};
 use glam::DVec3;
 use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
 use robot_stack::foresight::{
@@ -115,6 +122,9 @@ struct Map {
     /// How near a map wall (m) a return is the wall, not a person
     /// (`--wall-margin`; 0: within a cell of the map's own).
     margin: f64,
+    /// The grid's cells known to be free (row-major): any of the map's
+    /// own cells in it free, none unknown-as-wall or occupied.
+    known_free: Vec<bool>,
 }
 
 impl Map {
@@ -134,8 +144,13 @@ impl Map {
         let mut grid = VoxelGrid::new(origin, res * k as f64, [w.div_ceil(k), h.div_ceil(k), 1])
             .expect("map geometry");
         let mut fine = HashSet::new();
+        let gw = w.div_ceil(k);
+        let mut known_free = vec![false; gw * h.div_ceil(k)];
         for (i, v) in m["data"].as_array().expect("map data").iter().enumerate() {
             let v = v.as_i64().unwrap_or(-1);
+            if (0..50).contains(&v) {
+                known_free[i / w / k * gw + i % w / k] = true;
+            }
             if v >= 50 || (v < 0 && unknown_is_wall) {
                 grid.set_occupied_cell([i % w / k, i / w / k, 0], true);
             }
@@ -148,6 +163,7 @@ impl Map {
             z: res * k as f64 * 0.5,
             fine: (origin, res, fine),
             margin: 0.0,
+            known_free,
         }
     }
 
@@ -255,6 +271,7 @@ struct Options {
     clearance_weight: f64,
     lost_s: f64,
     velocity_sigma: f64,
+    blind: Blind,
     detect: Detect,
 }
 
@@ -297,6 +314,12 @@ impl Options {
             clearance_weight: flag("--clearance-weight", 1.0),
             lost_s: flag("--lost-s", 2.0),
             velocity_sigma: flag("--velocity-sigma", 0.0),
+            blind: Blind {
+                speed_mps: flag("--blind-speed", 0.0),
+                p: flag("--blind-p", 0.5),
+                range_m: flag("--blind-range", 3.0),
+                body_m: 0.2,
+            },
             detect: Detect {
                 min_points: flag("--person-points", 10.0) as usize,
                 min_height_m: flag("--person-height", 0.6),
@@ -581,6 +604,66 @@ fn capped_planner(planner: &SpaceTimeAstar, speed: f64) -> SpaceTimeAstar {
 }
 
 /// Confirmed and lost tracks as `[x, y, vx, vy]`.
+/// The frame's people into `senses`; where each beam ended (none with a
+/// point cloud).
+fn sense(
+    senses: &mut Senses,
+    v: &serde_json::Value,
+    map: &Map,
+    (o, yaw, t): (DVec3, f64, f64),
+    laser: &Laser,
+    detect: &Detect,
+) -> Vec<f64> {
+    if v.get("points").is_some() {
+        senses.track(detect_points(v, map, o, yaw, detect), t);
+        return Vec::new();
+    }
+    let beams = resample(v, map, o, yaw, laser);
+    senses.observe(o, &beams, t);
+    beams.iter().map(|b| b.0).collect()
+}
+
+/// `forecast` and, with `--blind-speed`, the people who may be where the
+/// laser (`ranges`, from the robot at `o`) cannot see.
+fn with_hidden(
+    mut forecast: ForecastSet,
+    map: &Map,
+    o: DVec3,
+    ranges: &[f64],
+    blind: &Blind,
+) -> ForecastSet {
+    let tracked: Vec<DVec3> = forecast
+        .agents
+        .iter()
+        .filter_map(|a| {
+            a.modes
+                .first()
+                .and_then(|m| m.position_at(forecast.created_at_s))
+        })
+        .collect();
+    let next = forecast
+        .agents
+        .iter()
+        .map(|a| a.agent_id + 1)
+        .max()
+        .unwrap_or(0)
+        + (1 << 32);
+    let hidden = hidden_people(
+        &map.grid,
+        &map.known_free,
+        map.z,
+        o,
+        ranges,
+        &tracked,
+        forecast.created_at_s,
+        PED_RADIUS_M,
+        blind,
+        next,
+    );
+    forecast.agents.extend(hidden);
+    forecast
+}
+
 fn tracks(snapshots: &[Track3DSnapshot]) -> Vec<[f64; 4]> {
     snapshots
         .iter()
@@ -703,6 +786,7 @@ fn main() {
         clearance_weight,
         lost_s,
         velocity_sigma,
+        blind,
         detect,
     } = Options::parse(&args);
     let laser = Laser {
@@ -765,11 +849,7 @@ fn main() {
             v["vy"].as_f64().unwrap_or(0.0),
             0.0,
         );
-        if v.get("points").is_some() {
-            senses.track(detect_points(&v, map, o, yaw, &detect), t);
-        } else {
-            senses.observe(o, &resample(&v, map, o, yaw, &laser), t);
-        }
+        let ranges = sense(&mut senses, &v, map, (o, yaw, t), &laser, &detect);
         // The tracks the forecast is made of (not tentative ones).
         let people = map.off_walls(&senses.snapshots);
         let mut reply = serde_json::json!({ "tracks": tracks(&people) });
@@ -784,7 +864,13 @@ fn main() {
         let forecast = (want_plan || path_to.is_some()).then(|| {
             Arc::new(match v.get("people") {
                 Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
-                None => forecast_from_tracks(&capped(&people, max_person_speed), t, 6.0, &config),
+                None => with_hidden(
+                    forecast_from_tracks(&capped(&people, max_person_speed), t, 6.0, &config),
+                    map,
+                    o,
+                    &ranges,
+                    &blind,
+                ),
             })
         });
         let problem = |from: DVec3, to: DVec3| NavProblem {
